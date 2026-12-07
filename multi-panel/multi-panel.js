@@ -1609,7 +1609,6 @@ function applyExternalMultiPanelSlotsOrder(rawSlots) {
 
   const signature = serializeSlotsSignature(normalizedSlots);
   if (signature === lastWrittenSlotsSignature) {
-    hasExternalOrderChange = false;
     return true;
   }
   lastWrittenSlotsSignature = signature;

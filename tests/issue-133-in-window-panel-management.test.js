@@ -761,4 +761,86 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       }
     }
   });
+
+  it('keeps external Settings order across multiple consecutive unrelated saves even when chrome.storage.sync.set emits Chrome-like onChanged echoes', async () => {
+    const origMoveBefore = Element.prototype.moveBefore;
+    Element.prototype.moveBefore = vi.fn(function mockMoveBefore(node, refNode) {
+      this.insertBefore(node, refNode);
+    });
+
+    // Simulate real Chrome behavior: every chrome.storage.sync.set emits storage.onChanged for changed keys.
+    chrome.storage.sync.set.mockImplementation((items) => {
+      const changes = {};
+      for (const [key, nextVal] of Object.entries(items)) {
+        const oldValue = key in syncStore ? structuredClone(syncStore[key]) : undefined;
+        const newValue = structuredClone(nextVal);
+        if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
+          changes[key] = { oldValue, newValue };
+        }
+        syncStore[key] = newValue;
+      }
+      if (Object.keys(changes).length > 0) {
+        storageChangeListeners.forEach((fn) => fn(structuredClone(changes), 'sync'));
+      }
+      return Promise.resolve();
+    });
+
+    try {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini'], {
+        extraSync: {
+          multiPanelSlots: [
+            { providerId: 'chatgpt' },
+            { providerId: 'claude' },
+            { providerId: 'gemini', accountIndex: 0 },
+          ],
+        },
+      });
+
+      // Maximize ChatGPT so external Settings reorder cannot live-apply via moveBefore
+      handleByProvider.chatgpt.panelEl.querySelector('.maximize-panel-btn').click();
+
+      const externalOrder = ['claude', 'gemini', 'chatgpt'];
+      const externalSlots = [
+        { providerId: 'claude' },
+        { providerId: 'gemini', accountIndex: 0 },
+        { providerId: 'chatgpt' },
+      ];
+      await chrome.storage.sync.set({
+        providerOrder: [...externalOrder],
+        multiPanelSlots: structuredClone(externalSlots),
+      });
+
+      const geminiSelect = handleByProvider.gemini.panelEl.querySelector('.panel-gemini-account-select');
+
+      // Save #1: Gemini -> /u/3 (emits storage.onChanged echo for multiPanelSlots matching lastWrittenSlotsSignature)
+      geminiSelect.value = '3';
+      geminiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => {
+        expect(syncStore.multiPanelSlots).toEqual([
+          { providerId: 'claude' },
+          { providerId: 'gemini', accountIndex: 3 },
+          { providerId: 'chatgpt' },
+        ]);
+      });
+      expect(syncStore.providerOrder).toEqual(externalOrder);
+
+      // Save #2: Gemini -> /u/4 (must STILL keep Settings order, never reverting to stale in-memory panels[])
+      geminiSelect.value = '4';
+      geminiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => {
+        expect(syncStore.multiPanelSlots).toEqual([
+          { providerId: 'claude' },
+          { providerId: 'gemini', accountIndex: 4 },
+          { providerId: 'chatgpt' },
+        ]);
+      });
+      expect(syncStore.providerOrder).toEqual(externalOrder);
+    } finally {
+      if (origMoveBefore !== undefined) {
+        Element.prototype.moveBefore = origMoveBefore;
+      } else {
+        delete Element.prototype.moveBefore;
+      }
+    }
+  });
 });
