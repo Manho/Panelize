@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Черновик и панели с ошибкой очищены; заполненные панели сохранены"
+  },
+  "panelMuteTitle": {
+    "message": "Отключить панель (исключить из отправки всем и скриншота)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Включить панель (вернуть в отправку всем и скриншот)"
+  },
+  "panelMuteChipTitle": {
+    "message": "Отключить $1 (нажмите, чтобы исключить)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "Включить $1 (нажмите, чтобы вернуть)"
+  },
+  "panelMutedBadge": {
+    "message": "Исключена"
+  },
+  "panelMaximizeTitle": {
+    "message": "Развернуть панель"
+  },
+  "panelRestoreTitle": {
+    "message": "Свернуть панель (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "Перетащите для изменения порядка панели"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "Все панели исключены"
+  },
+  "msgAllPanelsMuted": {
+    "message": "Все панели исключены. Включите хотя бы одну панель для отправки."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "Все панели исключены. Включите хотя бы одну панель, чтобы поделиться снимком."
   }
 }

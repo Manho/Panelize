@@ -1245,5 +1245,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "已清除草稿與失敗面板，並保留填入成功的面板"
+  },
+  "panelMuteTitle": {
+    "message": "暫時停用面板（排除於群發與分享之外）"
+  },
+  "panelUnmuteTitle": {
+    "message": "恢復面板（重新納入群發與分享）"
+  },
+  "panelMuteChipTitle": {
+    "message": "停用 $1（點擊排除於群發與分享之外）"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "恢復 $1（點擊重新納入群發與分享）"
+  },
+  "panelMutedBadge": {
+    "message": "已停用"
+  },
+  "panelMaximizeTitle": {
+    "message": "最大化面板"
+  },
+  "panelRestoreTitle": {
+    "message": "還原面板 (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "拖曳以調整面板順序"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "所有面板均已停用"
+  },
+  "msgAllPanelsMuted": {
+    "message": "所有面板均已停用，請至少恢復一個面板後再發送。"
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "所有面板均已停用，請至少恢復一個面板後再分享快照。"
   }
 }

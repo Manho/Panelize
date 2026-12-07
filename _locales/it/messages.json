@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Bozza e pannelli falliti cancellati; pannelli compilati mantenuti"
+  },
+  "panelMuteTitle": {
+    "message": "Disattiva pannello (escludi da Invia a tutti e Condividi)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Riattiva pannello (includi in Invia a tutti e Condividi)"
+  },
+  "panelMuteChipTitle": {
+    "message": "Disattiva $1 (clicca per escludere)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "Riattiva $1 (clicca per includere)"
+  },
+  "panelMutedBadge": {
+    "message": "Escluso"
+  },
+  "panelMaximizeTitle": {
+    "message": "Ingrandisci pannello"
+  },
+  "panelRestoreTitle": {
+    "message": "Ripristina pannello (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "Trascina per riordinare il pannello"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "Tutti i pannelli sono esclusi"
+  },
+  "msgAllPanelsMuted": {
+    "message": "Tutti i pannelli sono esclusi. Riattiva almeno un pannello per inviare."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "Tutti i pannelli sono esclusi. Riattiva almeno un pannello per condividere uno snapshot."
   }
 }

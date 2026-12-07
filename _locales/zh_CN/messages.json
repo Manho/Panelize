@@ -1245,5 +1245,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "已清空草稿与失败面板，已保留填充成功的面板"
+  },
+  "panelMuteTitle": {
+    "message": "屏蔽面板（排除出群发与分享）"
+  },
+  "panelUnmuteTitle": {
+    "message": "取消屏蔽（恢复参与群发与分享）"
+  },
+  "panelMuteChipTitle": {
+    "message": "屏蔽 $1（点击排除出群发与分享）"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "取消屏蔽 $1（点击恢复参与群发与分享）"
+  },
+  "panelMutedBadge": {
+    "message": "已屏蔽"
+  },
+  "panelMaximizeTitle": {
+    "message": "最大化面板"
+  },
+  "panelRestoreTitle": {
+    "message": "还原面板 (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "拖动以调整面板顺序"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "所有面板均已屏蔽"
+  },
+  "msgAllPanelsMuted": {
+    "message": "所有面板均已屏蔽，请至少取消屏蔽一个面板后再发送。"
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "所有面板均已屏蔽，请至少取消屏蔽一个面板后再分享快照。"
   }
 }

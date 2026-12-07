@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Entwurf und fehlgeschlagene Panels geleert; befüllte Panels behalten"
+  },
+  "panelMuteTitle": {
+    "message": "Panel stummschalten (von Alle senden & Teilen ausschließen)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Panel aktivieren (in Alle senden & Teilen einschließen)"
+  },
+  "panelMuteChipTitle": {
+    "message": "$1 stummschalten (klicken zum Ausschließen)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "$1 aktivieren (klicken zum Einschließen)"
+  },
+  "panelMutedBadge": {
+    "message": "Stumm"
+  },
+  "panelMaximizeTitle": {
+    "message": "Panel maximieren"
+  },
+  "panelRestoreTitle": {
+    "message": "Panel wiederherstellen (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "Ziehen, um Panel neu anzuordnen"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "Alle Panels sind stummgeschaltet"
+  },
+  "msgAllPanelsMuted": {
+    "message": "Alle Panels sind stummgeschaltet. Aktivieren Sie mindestens ein Panel zum Senden."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "Alle Panels sind stummgeschaltet. Aktivieren Sie mindestens ein Panel zum Teilen."
   }
 }

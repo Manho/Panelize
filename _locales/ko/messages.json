@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "초안과 실패한 패널을 지웠습니다 (채워진 패널 유지)"
+  },
+  "panelMuteTitle": {
+    "message": "패널 음소거(모두 보내기 및 공유에서 제외)"
+  },
+  "panelUnmuteTitle": {
+    "message": "패널 음소거 해제(모두 보내기 및 공유에 포함)"
+  },
+  "panelMuteChipTitle": {
+    "message": "$1 음소거(클릭하여 제외)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "$1 음소거 해제(클릭하여 포함)"
+  },
+  "panelMutedBadge": {
+    "message": "제외됨"
+  },
+  "panelMaximizeTitle": {
+    "message": "패널 최대화"
+  },
+  "panelRestoreTitle": {
+    "message": "패널 복원 (Esc)"
+  },
+  "panelDragHandleTitle": {
+    "message": "드래그하여 패널 순서 변경"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "모든 패널이 제외되었습니다"
+  },
+  "msgAllPanelsMuted": {
+    "message": "모든 패널이 제외되었습니다. 전송하려면 최소 한 개의 패널을 활성화하세요."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "모든 패널이 제외되었습니다. 스냅샷을 공유하려면 최소 한 개의 패널을 활성화하세요."
   }
 }
