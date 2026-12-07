@@ -22,11 +22,12 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
   <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
-  <img src="https://img.shields.io/badge/Edge-supported-0078D7.svg" alt="Edge">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/badge/Chrome%20%E3%81%AB%E7%84%A1%E6%96%99%E3%81%A7%E8%BF%BD%E5%8A%A0-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Chrome に無料で追加"></a>
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Edge%20%E3%81%AB%E7%84%A1%E6%96%99%E3%81%A7%E8%BF%BD%E5%8A%A0-0078D7?style=for-the-badge" alt="Edge に無料で追加"></a>
 </p>
 
 <p align="center">
@@ -139,7 +140,13 @@ Panelize は、1つのプロンプトを ChatGPT、Claude、Gemini、Grok、Deep
 2. **Add to Chrome** をクリック
 3. インストール後、`Cmd/Ctrl + Shift + E` で Panelize を開く
 
-> **対応ブラウザ：** Panelize は Chromium 系ブラウザ（Chrome、Microsoft Edge、Brave、Arc）を公式サポートしており、Chrome Web Store からそのままインストールできます。現在 Firefox 版はメンテナンスしていません。
+### Microsoft Edge アドオン
+
+1. [Microsoft Edge Add-ons ページ](https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak) を開く
+2. **インストール**（**Get**）をクリック
+3. インストール後、`Cmd/Ctrl + Shift + E` で Panelize を開く
+
+> **対応ブラウザ：** Panelize は Chrome と Microsoft Edge を公式サポート（Chrome Web Store / Microsoft Edge アドオンで配布）しており、Brave や Arc などの Chromium 系ブラウザでも Chrome Web Store からインストールできます。現在 Firefox 版はメンテナンスしていません。
 
 <details>
 <summary><strong>手動インストール（開発者向け）</strong></summary>

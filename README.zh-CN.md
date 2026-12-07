@@ -22,11 +22,12 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
   <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
-  <img src="https://img.shields.io/badge/Edge-supported-0078D7.svg" alt="Edge">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/badge/%E5%85%8D%E8%B4%B9%E6%B7%BB%E5%8A%A0%E5%88%B0%20Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="免费添加到Chrome"></a>
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/%E5%85%8D%E8%B4%B9%E6%B7%BB%E5%8A%A0%E5%88%B0%20Edge-0078D7?style=for-the-badge" alt="免费添加到Edge"></a>
 </p>
 
 <p align="center">
@@ -139,7 +140,13 @@ Panelize是一个免费、开源的Chrome / Edge扩展：一次输入，同时�
 2. 点击**Add to Chrome**
 3. 安装完成后按`Cmd/Ctrl + Shift + E`打开Panelize
 
-> **浏览器支持：** Panelize官方支持基于Chromium的浏览器（Chrome、Microsoft Edge、Brave、Arc），可直接从Chrome Web Store安装；目前暂不维护Firefox版本。
+### Microsoft Edge加载项商店
+
+1. 打开[Microsoft Edge Add-ons页面](https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak)
+2. 点击**获取**（**Get**）
+3. 安装完成后按`Cmd/Ctrl + Shift + E`打开Panelize
+
+> **浏览器支持：** Panelize官方支持Chrome与Microsoft Edge（分别提供Chrome Web Store与Microsoft Edge加载项商店安装），同时兼容Brave、Arc等Chromium内核浏览器；目前暂不维护Firefox版本。
 
 <details>
 <summary><strong>手动安装（开发者）</strong></summary>
