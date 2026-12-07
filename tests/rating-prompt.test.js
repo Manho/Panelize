@@ -156,25 +156,33 @@ describe('rating prompt chrome.runtime.id store routing', () => {
 
   it('routes the Chrome Web Store extension ID to the CWS reviews URL', () => {
     expect(CWS_EXTENSION_ID).toBe('iokalaafkmjffolodkkgbbccmofbglii');
-    expect(EDGE_EXTENSION_ID).toBeNull();
+    expect(EDGE_EXTENSION_ID).toBe('ngmejfmhbijfhhbaomijdhnanglepeak');
     expect(getRatingPromptReviewUrl(CWS_EXTENSION_ID)).toBe(RATING_PROMPT_REVIEW_URL);
     expect(shouldShowRatingPromptForRuntime(readyState, CWS_EXTENSION_ID)).toBe(true);
   });
 
-  it('returns null and suppresses the banner for unknown, unpacked, or unconfigured Edge IDs while still counting sends', async () => {
+  it('routes the official Microsoft Edge Add-ons extension ID to the Edge Add-ons URL', () => {
+    expect(getRatingPromptReviewUrl(EDGE_EXTENSION_ID)).toBe(
+      'https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak'
+    );
+    expect(shouldShowRatingPromptForRuntime(readyState, EDGE_EXTENSION_ID)).toBe(true);
+  });
+
+  it('returns null and suppresses the banner for unknown or unpacked runtime IDs while still counting sends', async () => {
     expect(getRatingPromptReviewUrl('abcdefghijklmnopabcdefghijklmnop')).toBeNull();
     expect(getRatingPromptReviewUrl(undefined)).toBeNull();
     expect(getRatingPromptReviewUrl('')).toBeNull();
     expect(shouldShowRatingPromptForRuntime(readyState, 'abcdefghijklmnopabcdefghijklmnop')).toBe(false);
 
-    // Local counting continues so accumulated sends carry forward once an Edge store ID is configured
+    // Local counting continues so accumulated sends carry forward on store installs
     const storage = createMemoryStorage();
     for (let i = 0; i < RATING_PROMPT_FIRST_THRESHOLD; i += 1) {
       await countSuccessfulSend(storage);
     }
     const stored = await loadRatingPromptState(storage);
     expect(stored.sendCount).toBe(20);
-    expect(shouldShowRatingPromptForRuntime(stored, 'edgeunconfiguredid00000000000000')).toBe(false);
+    expect(shouldShowRatingPromptForRuntime(stored, 'unpackeddevid0000000000000000000')).toBe(false);
+    expect(shouldShowRatingPromptForRuntime(stored, EDGE_EXTENSION_ID)).toBe(true);
     expect(
       shouldShowRatingPromptForRuntime(stored, 'edgeconfiguredid0000000000000000', {
         cwsId: CWS_EXTENSION_ID,
@@ -183,7 +191,7 @@ describe('rating prompt chrome.runtime.id store routing', () => {
     ).toBe(true);
   });
 
-  it('routes a configured Edge extension ID to the Microsoft Edge Add-ons URL', () => {
+  it('supports overriding the Edge extension ID cleanly for store routing', () => {
     const edgeId = 'edgeextensionid1234567890abcdefg';
     expect(
       getRatingPromptReviewUrl(edgeId, { cwsId: CWS_EXTENSION_ID, edgeId })

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_GEMINI_ACCOUNT_INDEX,
+  GEMINI_ACCOUNT_OPTIONS,
   extractGoogleAccountIndexFromUrl,
   getGeminiAccountOptionLabel,
   getGeminiProviderUrl,
@@ -60,6 +61,15 @@ describe('Gemini multi-account helpers', () => {
     expect(toGeminiAccountSelectValue(1)).toBe('1');
     expect(getGeminiAccountOptionLabel(null)).toBe('Default');
     expect(getGeminiAccountOptionLabel(1)).toBe('/u/1');
+    expect(GEMINI_ACCOUNT_OPTIONS).toEqual([null, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(Object.isFrozen(GEMINI_ACCOUNT_OPTIONS)).toBe(true);
+    for (let idx = 5; idx <= 9; idx += 1) {
+      expect(normalizeGeminiAccountIndex(idx)).toBe(idx);
+      expect(getGeminiProviderUrl(idx)).toBe(`https://gemini.google.com/u/${idx}/app`);
+      expect(getGeminiTemporaryChatNormalUrl(idx)).toBe(`https://gemini.google.com/u/${idx}/app`);
+      expect(getGeminiTopLevelFallbackUrl(idx)).toBe(`https://gemini.google.com/u/${idx}/app`);
+      expect(getGeminiAccountOptionLabel(idx)).toBe(`/u/${idx}`);
+    }
   });
 });
 
@@ -197,6 +207,9 @@ describe('multi-panel Gemini account selector & Send All cleared-panel retry', (
     const accountSelect = geminiHandle.panelEl.querySelector('.panel-gemini-account-select');
     expect(accountSelect).not.toBeNull();
     expect(chatgptHandle.panelEl.querySelector('.panel-gemini-account-select')).toBeNull();
+    expect(Array.from(accountSelect.options).map((opt) => opt.value)).toEqual([
+      '', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'
+    ]);
     expect(accountSelect.value).toBe('');
     expect(geminiHandle.iframe.getAttribute('src')).toBe('https://gemini.google.com');
 

@@ -513,6 +513,7 @@ export function summarizeFillResults(panels, results, previousFailedPanelIds = n
   const failedPanelIds = new Set(
     [...previousFailedPanelIds].filter(panelId => currentPanelIds.has(panelId))
   );
+  const succeededPanelIds = new Set();
   const skippedPanelIds = new Set();
   const partialSkippedPanelIds = new Set();
 
@@ -522,26 +523,27 @@ export function summarizeFillResults(panels, results, previousFailedPanelIds = n
     }
     if (result.skipped === true) {
       failedPanelIds.delete(result.panelId);
+      succeededPanelIds.delete(result.panelId);
       skippedPanelIds.add(result.panelId);
     } else if (result.ok) {
       failedPanelIds.delete(result.panelId);
+      skippedPanelIds.delete(result.panelId);
+      succeededPanelIds.add(result.panelId);
       if (Array.isArray(result.skippedAttachments) && result.skippedAttachments.length > 0) {
         partialSkippedPanelIds.add(result.panelId);
       }
     } else {
+      succeededPanelIds.delete(result.panelId);
+      skippedPanelIds.delete(result.panelId);
       failedPanelIds.add(result.panelId);
     }
   });
 
   const failedCount = failedPanelIds.size;
   const skippedCount = skippedPanelIds.size;
-  const succeededPanelIds = new Set(
-    panels
-      .map(panel => panel.id)
-      .filter(panelId => !failedPanelIds.has(panelId) && !skippedPanelIds.has(panelId))
-  );
   const successfulCount = succeededPanelIds.size;
-  const allSkipped = panels.length > 0 && failedCount === 0 && skippedCount === panels.length;
+  const resolvedCount = successfulCount + skippedCount + failedCount;
+  const allSkipped = resolvedCount > 0 && failedCount === 0 && successfulCount === 0 && skippedCount === resolvedCount;
 
   return {
     successfulCount,
