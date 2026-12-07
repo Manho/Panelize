@@ -304,26 +304,25 @@ test('Send All delivers full 10-line prompts to Kimi & DeepSeek and re-populates
 
     // Pass 1 settles with DeepSeek filled and Kimi failed (preview-timeout)
     await expect(page.locator('#send-status')).toHaveText('Filled 1/2; 1 failed', { timeout: 15000 });
+    await expect(page.locator('#send-all-btn')).toHaveAttribute('data-pending-submit', 'true');
+    await expect(page.locator('#send-all-btn .btn-text')).toHaveText('Submit (1/2)');
     expect((await readProviderState('chat.deepseek.com')).reactStateText).toBe('Compare architecture diagram');
 
-    // User deletes the prompt & preview inside DeepSeek, then Kimi becomes healthy and user clicks Send All again
-    const deepseekFrame = page.frameLocator('iframe[src*="deepseek"]');
-    await deepseekFrame.locator('#deepseek-clear-user').click();
-    expect((await readProviderState('chat.deepseek.com')).reactStateText).toBe('');
-
+    // Kimi becomes healthy -> Retry Failed targets ONLY Kimi and completes the fill
     const kimiFrameObj = page.frames().find((candidate) => candidate.url().startsWith('https://www.kimi.com/'));
     await kimiFrameObj.evaluate(() => {
       document.getElementById('kimi-previews').innerHTML = '';
       window.__fixture.allowUploadSuccess = true;
     });
 
-    await page.locator('#send-all-btn').click();
+    await page.locator('#fill-input-btn').click();
     await expect(page.locator('#send-status')).toHaveText('Filled 2 inputs', { timeout: 15000 });
+    await expect(page.locator('#send-all-btn')).toHaveAttribute('data-pending-submit', 'true');
+    await expect(page.locator('#send-all-btn .btn-text')).toHaveText('Submit');
 
-    // Cleared DeepSeek must be re-populated with both the prompt and image, not left null!
     expect((await readProviderState('chat.deepseek.com')).reactStateText).toBe('Compare architecture diagram');
 
-    // Clicking Send All now triggers send across both filled panels
+    // Clicking Submit now triggers send across both filled panels
     await page.locator('#send-all-btn').click();
     await expect.poll(async () => (await readProviderState('chat.deepseek.com'))?.sentPayloads.at(-1)).toEqual({
       text: 'Compare architecture diagram',

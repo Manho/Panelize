@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Ti piace Panelize? Valutalo sul Chrome Web Store"
+    "message": "Ti piace Panelize? Lascia una valutazione rapida"
   },
   "ratingPromptRate": {
     "message": "Valuta"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "Rimuovi $1"
+  },
+  "btnSubmitFilled": {
+    "message": "Invia"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Invia ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Invia i pannelli compilati"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "Invia $1 di $2 pannelli compilati"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Compilato — verifica i caricamenti in ogni pannello e clicca su Invia"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 compilati — clicca su Invia per i pannelli pronti o riprova quelli falliti"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 pannelli pronti — clicca su Invia"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Cancella bozza e pannelli falliti (mantiene quelli compilati)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Bozza e pannelli falliti cancellati; pannelli compilati mantenuti"
   }
 }

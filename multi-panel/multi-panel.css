@@ -1209,9 +1209,39 @@ body {
   background: #174bab;
 }
 
+.send-btn[data-pending-submit="true"] {
+  background: #15803d;
+}
+
+.send-btn[data-pending-submit="true"]:hover {
+  background: #166534;
+}
+
 .send-btn:disabled {
   background: #c7c5bf;
   cursor: not-allowed;
+}
+
+.pending-submit-hint {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
+  padding: 0 2px 5px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #166534;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending-submit-hint[data-partial="true"] {
+  color: #b45309;
+}
+
+.pending-submit-hint[hidden] {
+  display: none;
 }
 
 .send-btn .material-symbols-outlined {
@@ -1839,6 +1869,22 @@ body {
 
 [data-theme="dark"] .send-status.error {
   color: #f87171;
+}
+
+[data-theme="dark"] .send-btn[data-pending-submit="true"] {
+  background: #16a34a;
+}
+
+[data-theme="dark"] .send-btn[data-pending-submit="true"]:hover {
+  background: #15803d;
+}
+
+[data-theme="dark"] .pending-submit-hint {
+  color: #86efac;
+}
+
+[data-theme="dark"] .pending-submit-hint[data-partial="true"] {
+  color: #fbbf24;
 }
 
 /* Dark theme for Fill and Clear buttons */

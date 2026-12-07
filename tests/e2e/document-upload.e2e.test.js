@@ -38,7 +38,7 @@ function renderDeepSeekDocFixture() {
     <input id="deepseek-file" type="file" multiple accept="image/*,.pdf,.docx,.txt,.csv,.md" style="display:none" />
     <div id="deepseek-previews"></div>
     <button id="deepseek-clear-user" type="button">Clear</button>
-    <div role="button" tabindex="0" id="deepseek-send" class="ds-button">Send</div>
+    <div role="button" tabindex="0" id="deepseek-send" class="ds-button ds-button--primary ds-button--filled">Send</div>
   </main>
   <script>
     const editor = document.getElementById('deepseek-editor');
@@ -244,9 +244,10 @@ test.describe('Document upload E2E (Issue #118 Item #5)', () => {
     }
   });
 
-  test('recovers partial document upload failure via Retry Failed and Send All cleared-panel fallback', async () => {
+  test('recovers partial document upload failure via explicit Submit of succeeded panels and Retry Failed for failed panels (#134)', async () => {
     const extension = await launchExtension({ viewport: { width: 1280, height: 800 } });
     const pageErrors = [];
+    const consoleErrors = [];
     try {
       await extension.context.route('https://chat.deepseek.com/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: renderDeepSeekDocFixture() })
@@ -260,6 +261,9 @@ test.describe('Document upload E2E (Issue #118 Item #5)', () => {
         layout: '1x2',
       });
       page.on('pageerror', (err) => pageErrors.push(err.message));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
 
       const readState = (host) => {
         const frame = page.frames().find((f) => f.url().startsWith(`https://${host}/`));
@@ -277,27 +281,38 @@ test.describe('Document upload E2E (Issue #118 Item #5)', () => {
       await page.locator('#unified-input').fill('Analyze paper.pdf');
       await page.locator('#send-all-btn').click();
 
-      // Pass 1: DeepSeek succeeds, Kimi fails -> Retry Failed activated
+      // Pass 1: DeepSeek succeeds, Kimi fails -> explicit Submit (1/2) + Retry Failed activated
       await expect(page.locator('#send-status')).toHaveText('Filled 1/2; 1 failed', { timeout: 20000 });
       await expect(page.locator('#fill-input-btn')).toHaveAttribute('data-retry-failed', 'true');
+      await expect(page.locator('#send-all-btn')).toHaveAttribute('data-pending-submit', 'true');
+      await expect(page.locator('#send-all-btn .btn-text')).toHaveText('Submit (1/2)');
+      await expect(page.locator('#pending-submit-hint')).toBeVisible();
       expect((await readState('chat.deepseek.com')).uploadedFiles.map((f) => f.name)).toEqual(['paper.pdf']);
 
-      // User clears DeepSeek panel manually while Kimi recovers
-      await page.frameLocator('iframe[src*="deepseek"]').locator('#deepseek-clear-user').click();
+      // Clicking Submit (1/2) submits ONLY DeepSeek (does NOT re-fill DeepSeek or touch failed Kimi)
+      await page.locator('#send-all-btn').click();
+      await expect(page.locator('#send-status')).toHaveText('Sent to 1 AI', { timeout: 10000 });
+      expect((await readState('chat.deepseek.com')).sentTexts).toEqual(['Analyze paper.pdf']);
+      expect((await readState('chat.deepseek.com')).uploadedFiles).toHaveLength(1);
+      await expect(page.locator('#send-all-btn')).toHaveAttribute('data-pending-submit', 'false');
+      await expect(page.locator('#fill-input-btn')).toHaveAttribute('data-retry-failed', 'true');
+
+      // Kimi recovers -> Retry Failed targets ONLY Kimi and finishes filling it
       const kimiFrame = page.frames().find((f) => f.url().startsWith('https://www.kimi.com/'));
       await kimiFrame.evaluate(() => {
         document.getElementById('kimi-previews').innerHTML = '';
         window.__fixture.allowUploadSuccess = true;
       });
-
-      // Clicking Send All re-populates cleared DeepSeek via fallbackAttachments AND finishes Kimi
-      await page.locator('#send-all-btn').click();
+      await page.locator('#fill-input-btn').click();
       await expect(page.locator('#send-status')).toHaveText('Filled 2 inputs', { timeout: 20000 });
       await expect(page.locator('#fill-input-btn')).toHaveAttribute('data-retry-failed', 'false');
       await expect(page.locator('.attachment-doc-chip')).toHaveCount(0);
-      expect((await readState('chat.deepseek.com')).uploadedFiles).toHaveLength(2);
+      await expect(page.locator('#send-all-btn')).toHaveAttribute('data-pending-submit', 'true');
+      await expect(page.locator('#send-all-btn .btn-text')).toHaveText('Submit (1/2)');
+      expect((await readState('chat.deepseek.com')).uploadedFiles).toHaveLength(1);
       expect((await readState('www.kimi.com')).uploadedFiles.at(-1)?.name).toBe('paper.pdf');
 
+      expect(consoleErrors).toEqual([]);
       expect(pageErrors).toEqual([]);
     } finally {
       await extension.close();

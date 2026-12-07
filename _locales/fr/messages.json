@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Vous aimez Panelize ? Notez-le sur le Chrome Web Store"
+    "message": "Vous aimez Panelize ? Laissez une note rapide"
   },
   "ratingPromptRate": {
     "message": "Noter"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "Supprimer $1"
+  },
+  "btnSubmitFilled": {
+    "message": "Envoyer"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Envoyer ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Envoyer les panneaux remplis"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "Envoyer $1 sur $2 panneaux remplis"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Rempli — vérifiez les fichiers dans chaque panneau puis cliquez sur Envoyer"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 remplis — cliquez sur Envoyer pour les panneaux prêts ou réessayez les échecs"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 panneaux prêts — cliquez sur Envoyer"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Effacer le brouillon et les panneaux en échec (conserve les remplis)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Brouillon et panneaux en échec effacés ; panneaux remplis conservés"
   }
 }

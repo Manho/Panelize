@@ -897,7 +897,18 @@ export function initApiPanel({ rootWindow = window, rootDocument = document } = 
         break;
       }
       case 'TRIGGER_SEND': {
-        submitCurrentPayload();
+        const submitted = submitCurrentPayload();
+        if (data.requestId && providerId) {
+          postToHost({
+            context: ACTION_RESULT_CONTEXT,
+            type: 'PANELIZE_ACTION_RESULT',
+            requestId: data.requestId,
+            provider: providerId,
+            action: 'submit',
+            status: submitted ? 'succeeded' : 'failed',
+            ...(submitted ? {} : { reason: 'control-not-found' })
+          });
+        }
         break;
       }
       case 'CLEAR_INPUT': {

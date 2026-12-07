@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "¿Te gusta Panelize? Valóralo en Chrome Web Store"
+    "message": "¿Te gusta Panelize? Deja una valoración rápida"
   },
   "ratingPromptRate": {
     "message": "Valorar"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "Quitar $1"
+  },
+  "btnSubmitFilled": {
+    "message": "Enviar"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Enviar ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Enviar paneles completados"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "Enviar $1 de $2 paneles completados"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Listo — verifica las cargas en cada panel y haz clic en Enviar"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 listos — haz clic en Enviar para los paneles listos o reintenta los fallidos"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 paneles listos — haz clic en Enviar"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Limpiar borrador y paneles fallidos (conserva los completados)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Borrador y paneles fallidos limpiados; se conservaron los completados"
   }
 }

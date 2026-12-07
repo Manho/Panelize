@@ -206,6 +206,26 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
     receiverFiles: ['modules/panel-action-results.js']
   }),
   freezeContractEntry({
+    type: 'PANELIZE_ACTION_RESULT',
+    action: 'submit',
+    direction: 'frame-to-host',
+    payloadFields: [
+      'type',
+      'context',
+      'requestId',
+      'provider',
+      'action',
+      'status',
+      'reason'
+    ],
+    senderFiles: [
+      'content-scripts/text-injection-all-providers.js',
+      'content-scripts/custom-provider-driver.js',
+      'api-panel/api-panel.js'
+    ],
+    receiverFiles: ['modules/panel-action-results.js', 'multi-panel/multi-panel.js']
+  }),
+  freezeContractEntry({
     type: 'PANELIZE_PROVIDER_LOCATION',
     action: null,
     direction: 'frame-to-host',

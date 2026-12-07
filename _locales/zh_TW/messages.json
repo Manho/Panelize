@@ -836,7 +836,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "喜歡 Panelize 嗎？歡迎到 Chrome 線上應用程式商店為它評分"
+    "message": "喜歡 Panelize 嗎？歡迎為它評分"
   },
   "ratingPromptRate": {
     "message": "去評分"
@@ -1218,5 +1218,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "移除 $1"
+  },
+  "btnSubmitFilled": {
+    "message": "提交"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "提交 ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "提交已填入的面板"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "提交已填入的 $1/$2 個面板"
+  },
+  "pendingSubmitHintAll": {
+    "message": "已填入 — 請確認各面板附件上傳完成，再點擊提交"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "已填入 $1/$2 — 可點擊提交送出就緒面板，或重試失敗面板"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 個面板已就緒 — 點擊提交送出已填入面板"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "清除草稿與失敗面板（保留已填入面板）"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "已清除草稿與失敗面板，並保留填入成功的面板"
   }
 }

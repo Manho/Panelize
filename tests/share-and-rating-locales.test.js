@@ -50,7 +50,16 @@ const FEATURE_KEYS = [
   'descShareWatermark',
   'msgShareWatermarkEnabled',
   'msgShareWatermarkDisabled',
-  'panelResizeHandle'
+  'panelResizeHandle',
+  'btnSubmitFilled',
+  'btnSubmitFilledPartial',
+  'btnSubmitFilledTitle',
+  'btnSubmitFilledPartialTitle',
+  'pendingSubmitHintAll',
+  'pendingSubmitHintPartial',
+  'pendingSubmitHintReadyOnly',
+  'btnClearFailedAndDraftTitle',
+  'msgClearedDraftAndFailedPanels'
 ];
 
 const locales = readdirSync(LOCALES_DIR);
@@ -84,7 +93,11 @@ describe('share and rating strings', () => {
       shareCurrentViewOnly: ['$1'],
       shareOutOfViewNote: ['$1'],
       shareShortcutHint: ['$1'],
-      shareProgressStep: ['$1', '$2']
+      shareProgressStep: ['$1', '$2'],
+      btnSubmitFilledPartial: ['$1', '$2'],
+      btnSubmitFilledPartialTitle: ['$1', '$2'],
+      pendingSubmitHintPartial: ['$1', '$2'],
+      pendingSubmitHintReadyOnly: ['$1', '$2']
     };
     locales.forEach((locale) => {
       const messages = JSON.parse(readFileSync(resolve(LOCALES_DIR, locale, 'messages.json'), 'utf8'));
@@ -92,5 +105,19 @@ describe('share and rating strings', () => {
         values.forEach((value) => expect(messages[key].message, `${locale}.${key}`).toContain(value));
       });
     });
+  });
+
+  it('keeps ratingPromptMessage store-neutral across all 10 locales and the HTML fallback', () => {
+    const storeNamePattern = /chrome|web\s*store|应用商店|線上應用程式商店|ウェブストア|웹\s*스토어|интернет-магазине/i;
+    locales.forEach((locale) => {
+      const messages = JSON.parse(readFileSync(resolve(LOCALES_DIR, locale, 'messages.json'), 'utf8'));
+      expect(messages.ratingPromptMessage.message, locale).toContain('Panelize');
+      expect(messages.ratingPromptMessage.message, locale).not.toMatch(storeNamePattern);
+    });
+
+    const multiPanelHtml = readFileSync(resolve(process.cwd(), 'multi-panel/multi-panel.html'), 'utf8');
+    const match = multiPanelHtml.match(/data-i18n="ratingPromptMessage"[^>]*>([^<]+)</);
+    expect(match?.[1]).toBeTruthy();
+    expect(match[1]).not.toMatch(storeNamePattern);
   });
 });

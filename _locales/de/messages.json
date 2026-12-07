@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Gefällt dir Panelize? Bewerte es im Chrome Web Store"
+    "message": "Gefällt dir Panelize? Hinterlasse eine kurze Bewertung"
   },
   "ratingPromptRate": {
     "message": "Bewerten"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "$1 entfernen"
+  },
+  "btnSubmitFilled": {
+    "message": "Absenden"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Absenden ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Befüllte Panels absenden"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "$1 von $2 befüllten Panels absenden"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Befüllt — Uploads in jedem Panel prüfen und auf Absenden klicken"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 befüllt — Absenden für bereite Panels oder Fehlgeschlagene wiederholen"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 Panels bereit — auf Absenden klicken"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Entwurf & fehlgeschlagene Panels leeren (befüllte behalten)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Entwurf und fehlgeschlagene Panels geleert; befüllte Panels behalten"
   }
 }

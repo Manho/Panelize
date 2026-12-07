@@ -70,11 +70,11 @@ import { applyTheme } from '../modules/theme-manager.js';
 import { t, initializeLanguage, translatePage, getTranslationLocale } from '../modules/i18n.js';
 import {
   RATING_PROMPT_ACTIONS,
-  RATING_PROMPT_REVIEW_URL,
   countSuccessfulSend,
+  getRatingPromptReviewUrl,
   loadRatingPromptState,
   saveRatingPromptAction,
-  shouldShowRatingPrompt
+  shouldShowRatingPromptForRuntime
 } from '../modules/rating-prompt.js';
 import {
   SNAPSHOT_MAX_PROMPT_LINES,
@@ -102,6 +102,7 @@ import {
 } from '../modules/snapshot-capture.js';
 import { SHARE_SNAPSHOT_ACTION, getExecuteActionShortcut } from '../modules/share-trigger.js';
 import {
+  PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
   calculatePendingAttachmentIds,
   cleanStalePanelRetryState,
   createBroadcastGate,
@@ -110,10 +111,12 @@ import {
   getFillTargetPanels,
   getPanelActionResultTimeoutMs,
   getPanelBroadcastActionParams,
+  getSubmitTargetPanels,
   mergePanelFillOutcomes,
   normalizePanelResults,
   shouldClearFillPayload,
-  summarizeFillResults
+  summarizeFillResults,
+  summarizeSubmitResults
 } from '../modules/panel-action-results.js';
 import {
   MAX_ATTACHMENT_COUNT,
@@ -174,7 +177,11 @@ const panelFitObserver = typeof ResizeObserver === 'function'
   : null;
 let uploadedAttachments = []; // Array of { id, kind, name, type, ext, size, dataUrl?, bytes?, textContent?, isPlainText?, badge?, badgeTone? }
 let failedFillPanelIds = new Set();
+let readyToSubmitPanelIds = new Set();
+let submittedPanelIds = new Set();
+let pendingSubmitCycleRatingRecorded = false;
 let pendingFillAttachmentIdsByPanel = new Map();
+let sendStatusClearTimerId = null;
 const broadcastGate = createBroadcastGate();
 let fillActionRequestCounter = 0;
 let fillPayloadRevision = 0;
@@ -870,6 +877,8 @@ function reloadPanelIframe(panel, overrideUrl = null, { isRecoveryReload = false
   if (!iframe) {
     return;
   }
+
+  clearPanelPendingSubmitState(panel.id);
 
   const nextUrl = overrideUrl || getProviderFrameUrl(panel.providerId, panel);
   showPanelLoadingState(panelEl, provider);
@@ -2501,37 +2510,146 @@ function createFillActionRequestId() {
   return `fill-${Date.now()}-${fillActionRequestCounter}`;
 }
 
-function updateFillRetryButton() {
-  const fillBtn = document.getElementById('fill-input-btn');
-  if (!fillBtn) {
+function setSendStatus(text, className = 'send-status', { durationMs = 0 } = {}) {
+  const statusEl = document.getElementById('send-status');
+  if (!statusEl) {
     return;
   }
-
-  const text = fillBtn.querySelector('.btn-text');
-  const hasFailures = failedFillPanelIds.size > 0;
-  if (text) {
-    text.textContent = hasFailures ? 'Retry Failed' : 'Fill';
+  if (sendStatusClearTimerId !== null) {
+    clearTimeout(sendStatusClearTimerId);
+    sendStatusClearTimerId = null;
   }
-  fillBtn.title = hasFailures ? 'Retry Failed Panels' : 'Fill Input Boxes';
-  fillBtn.dataset.retryFailed = hasFailures ? 'true' : 'false';
+  statusEl.textContent = text;
+  statusEl.className = className;
+  if (durationMs > 0) {
+    sendStatusClearTimerId = setTimeout(() => {
+      sendStatusClearTimerId = null;
+      statusEl.textContent = '';
+      statusEl.className = 'send-status';
+    }, durationMs);
+  }
 }
 
-function resetFillRetryState() {
+function updateActionButtons() {
+  const fillBtn = document.getElementById('fill-input-btn');
+  const sendBtn = document.getElementById('send-all-btn');
+  const clearBtn = document.getElementById('clear-all-btn');
+  const hintEl = document.getElementById('pending-submit-hint');
+
+  const hasFailures = failedFillPanelIds.size > 0;
+  const readyCount = readyToSubmitPanelIds.size;
+  const totalPanels = panels.length;
+  const hasPendingSubmit = readyCount > 0 && totalPanels > 0;
+  const isPartialReady = hasPendingSubmit && readyCount < totalPanels;
+
+  if (fillBtn) {
+    const text = fillBtn.querySelector('.btn-text');
+    if (text) {
+      text.textContent = hasFailures ? 'Retry Failed' : 'Fill';
+    }
+    fillBtn.title = hasFailures ? 'Retry Failed Panels' : 'Fill Input Boxes';
+    fillBtn.dataset.retryFailed = hasFailures ? 'true' : 'false';
+  }
+
+  if (sendBtn) {
+    const text = sendBtn.querySelector('.btn-text');
+    if (hasPendingSubmit) {
+      const label = isPartialReady
+        ? getLocalizedText('btnSubmitFilledPartial', 'Submit ($1/$2)', [String(readyCount), String(totalPanels)])
+        : getLocalizedText('btnSubmitFilled', 'Submit');
+      const title = isPartialReady
+        ? getLocalizedText('btnSubmitFilledPartialTitle', 'Submit $1 of $2 filled panels', [String(readyCount), String(totalPanels)])
+        : getLocalizedText('btnSubmitFilledTitle', 'Submit filled panels');
+      if (text) {
+        text.textContent = label;
+      }
+      sendBtn.title = title;
+      sendBtn.dataset.pendingSubmit = 'true';
+      sendBtn.dataset.readyCount = String(readyCount);
+    } else {
+      if (text) {
+        text.textContent = 'Send All';
+      }
+      sendBtn.title = 'Send to All';
+      sendBtn.dataset.pendingSubmit = 'false';
+      sendBtn.dataset.readyCount = '0';
+    }
+  }
+
+  if (clearBtn) {
+    const isPartialClear = hasFailures && hasPendingSubmit;
+    clearBtn.title = isPartialClear
+      ? getLocalizedText('btnClearFailedAndDraftTitle', 'Clear draft & failed panels (keeps filled panels)')
+      : 'Clear All Inputs';
+  }
+
+  if (hintEl) {
+    if (hasPendingSubmit) {
+      if (hasFailures) {
+        hintEl.textContent = getLocalizedText(
+          'pendingSubmitHintPartial',
+          '$1/$2 filled — click Submit to send ready panels, or Retry Failed',
+          [String(readyCount), String(totalPanels)]
+        );
+        hintEl.dataset.partial = 'true';
+      } else if (isPartialReady) {
+        hintEl.textContent = getLocalizedText(
+          'pendingSubmitHintReadyOnly',
+          '$1/$2 panels ready — click Submit to send filled panels',
+          [String(readyCount), String(totalPanels)]
+        );
+        hintEl.dataset.partial = 'false';
+      } else {
+        hintEl.textContent = getLocalizedText(
+          'pendingSubmitHintAll',
+          'Filled — verify uploads in each panel, then click Submit'
+        );
+        hintEl.dataset.partial = 'false';
+      }
+      hintEl.hidden = false;
+    } else {
+      hintEl.textContent = '';
+      hintEl.dataset.partial = 'false';
+      hintEl.hidden = true;
+    }
+  }
+}
+
+function clearPanelPendingSubmitState(panelId) {
+  if (!panelId) {
+    return;
+  }
+  const removedReady = readyToSubmitPanelIds.delete(panelId);
+  const removedFailed = failedFillPanelIds.delete(panelId);
+  const removedSubmitted = submittedPanelIds.delete(panelId);
+  const removedPending = pendingFillAttachmentIdsByPanel.delete(panelId);
+  const removedOutcome = Boolean(fillOutcomeState?.outcomes?.delete(panelId));
+  if (readyToSubmitPanelIds.size === 0 && failedFillPanelIds.size === 0) {
+    submittedPanelIds = new Set();
+    fillOutcomeState = null;
+    pendingSubmitCycleRatingRecorded = false;
+  }
+  if (removedReady || removedFailed || removedSubmitted || removedPending || removedOutcome) {
+    updateActionButtons();
+  }
+}
+
+function resetFillRetryState({ preservePendingSubmit = false } = {}) {
   fillPayloadRevision += 1;
   pendingFillAttachmentIdsByPanel = new Map();
   fillOutcomeState = null;
-  if (failedFillPanelIds.size === 0) {
-    updateFillRetryButton();
-    return;
-  }
-
   failedFillPanelIds = new Set();
-  updateFillRetryButton();
+  if (!preservePendingSubmit) {
+    readyToSubmitPanelIds = new Set();
+    submittedPanelIds = new Set();
+    pendingSubmitCycleRatingRecorded = false;
+  }
+  updateActionButtons();
 }
 
 function setFillRetryState(panelIds) {
   failedFillPanelIds = new Set(panelIds);
-  updateFillRetryButton();
+  updateActionButtons();
 }
 
 function countAttachmentKinds(items = []) {
@@ -2590,7 +2708,14 @@ export async function broadcastMessage(text, autoSubmit = true) {
 
   const sendBtn = document.getElementById('send-all-btn');
   const fillBtn = document.getElementById('fill-input-btn');
-  const statusEl = document.getElementById('send-status');
+
+  cleanStalePanelRetryState(
+    panels,
+    pendingFillAttachmentIdsByPanel,
+    failedFillPanelIds,
+    readyToSubmitPanelIds,
+    submittedPanelIds
+  );
 
   const hasAttachments = uploadedAttachments.length > 0;
   const hasDocuments = uploadedAttachments.some(isDocumentAttachment);
@@ -2604,10 +2729,19 @@ export async function broadcastMessage(text, autoSubmit = true) {
   const { isFillAction, shouldAutoSubmit, waitForActionResult } = broadcastParams;
 
   try {
+    // When panels are already filled and waiting for explicit submission,
+    // clicking Send All / pressing Enter submits ONLY those ready panels
+    // instead of running another fill pass (even after a partial failure).
+    if (autoSubmit && readyToSubmitPanelIds.size > 0) {
+      const submitTargets = getSubmitTargetPanels(panels, readyToSubmitPanelIds);
+      await triggerSendButtons({ targetPanels: submitTargets, fromPendingSubmit: true });
+      return;
+    }
+
     if (!text.trim() && !hasAttachments) {
       // If input is empty and autoSubmit is true, just trigger send buttons
       if (autoSubmit) {
-        await triggerSendButtons();
+        await triggerSendButtons({ fromPendingSubmit: false });
         return;
       }
       showToast(
@@ -2628,13 +2762,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
     // Disable buttons during send
     sendBtn.disabled = true;
     fillBtn.disabled = true;
-    statusEl.textContent = shouldAutoSubmit ? 'Sending...' : 'Filling...';
-    statusEl.className = 'send-status';
+    setSendStatus(shouldAutoSubmit ? 'Sending...' : 'Filling...', 'send-status');
 
-    cleanStalePanelRetryState(panels, pendingFillAttachmentIdsByPanel, failedFillPanelIds);
-
-    const isSendAllRetryPass = Boolean(autoSubmit && failedFillPanelIds.size > 0);
-    const targetPanels = hasAttachments && !autoSubmit
+    const targetPanels = hasAttachments && failedFillPanelIds.size > 0
       ? getFillTargetPanels(panels, failedFillPanelIds)
       : panels;
     const preSkippedPanels = hasAttachments
@@ -2646,12 +2776,11 @@ export async function broadcastMessage(text, autoSubmit = true) {
       targetPanels.forEach(panel => sendFocusFillingPanelIds.add(panel.id));
     }
 
-    // Retry Failed (#fill-input-btn) targets only failed panels; Send All (#send-all-btn)
-    // reaches every panel so any panel cleared manually by the user is re-populated.
+    // Retry targeting reaches only failed panels; Send All in pending-submit state is handled above.
     const panelResults = await Promise.allSettled(
       targetPanels.map(panel => {
         const wasPanelFailed = previousFailedPanelIds.has(panel.id);
-        const isPanelRetry = wasPanelFailed || isSendAllRetryPass;
+        const isPanelRetry = wasPanelFailed;
         const panelSupportsAttachments = supportsImageUpload(panel.providerId);
         let panelAttachments = [];
         let fallbackAttachments = null;
@@ -2659,9 +2788,6 @@ export async function broadcastMessage(text, autoSubmit = true) {
           if (wasPanelFailed && pendingFillAttachmentIdsByPanel.has(panel.id)) {
             const pendingIds = new Set(pendingFillAttachmentIdsByPanel.get(panel.id));
             panelAttachments = uploadedAttachments.filter(att => pendingIds.has(att.id));
-            fallbackAttachments = uploadedAttachments;
-          } else if (isSendAllRetryPass && !wasPanelFailed) {
-            panelAttachments = [];
             fallbackAttachments = uploadedAttachments;
           } else {
             panelAttachments = uploadedAttachments;
@@ -2765,12 +2891,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
 
     if (hasAttachments) {
       if (fillPayloadRevision !== payloadRevisionAtStart) {
-        statusEl.textContent = 'Input changed; fill again';
-        statusEl.className = 'send-status partial';
-        setTimeout(() => {
-          statusEl.textContent = '';
-          statusEl.className = 'send-status';
-        }, 3000);
+        setSendStatus('Input changed; fill again', 'send-status partial', { durationMs: 3000 });
         return;
       }
 
@@ -2816,8 +2937,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
       ];
 
       if (summary.allSkipped && !hasText) {
-        statusEl.textContent = 'Skipped: unsupported document';
-        statusEl.className = 'send-status partial';
+        setSendStatus('Skipped: unsupported document', 'send-status partial', { durationMs: 3000 });
+        readyToSubmitPanelIds = new Set();
+        submittedPanelIds = new Set();
         setFillRetryState([]);
         pendingFillAttachmentIdsByPanel.clear();
         showToast(
@@ -2827,6 +2949,12 @@ export async function broadcastMessage(text, autoSubmit = true) {
           )
         );
       } else {
+        // Track cleanly filled panels that have not yet been submitted so
+        // clicking Submit targets only ready panels and never re-submits done ones.
+        readyToSubmitPanelIds = new Set(
+          [...summary.succeededPanelIds].filter(panelId => !submittedPanelIds.has(panelId))
+        );
+
         if (allSkippedEntries.length > 0) {
           const skippedLabels = allSkippedEntries.map(({ panel }) => {
             const baseName = getProviderById(panel.providerId)?.name || panel.providerId;
@@ -2844,21 +2972,25 @@ export async function broadcastMessage(text, autoSubmit = true) {
         }
 
         if (summary.allSucceeded) {
-          if (skippedCount > 0) {
-            statusEl.textContent = `Filled ${successfulCount}/${totalCount} (${skippedCount} skipped)`;
-          } else {
-            statusEl.textContent = `Filled ${successfulCount} input${successfulCount > 1 ? 's' : ''}`;
-          }
-          statusEl.className = 'send-status success';
+          const statusText = skippedCount > 0
+            ? `Filled ${successfulCount}/${totalCount} (${skippedCount} skipped)`
+            : `Filled ${successfulCount} input${successfulCount > 1 ? 's' : ''}`;
+          setSendStatus(statusText, 'send-status success', { durationMs: 3000 });
           setFillRetryState([]);
           pendingFillAttachmentIdsByPanel.clear();
         } else if (successfulCount > 0) {
-          statusEl.textContent = `Filled ${successfulCount}/${totalCount}; ${failedCount} failed`;
-          statusEl.className = 'send-status partial';
+          setSendStatus(
+            `Filled ${successfulCount}/${totalCount}; ${failedCount} failed`,
+            'send-status partial',
+            { durationMs: 3000 }
+          );
           setFillRetryState(summary.failedPanelIds);
         } else {
-          statusEl.textContent = `Fill failed: ${failedCount}/${totalCount} panels failed`;
-          statusEl.className = 'send-status error';
+          setSendStatus(
+            `Fill failed: ${failedCount}/${totalCount} panels failed`,
+            'send-status error',
+            { durationMs: 3000 }
+          );
           setFillRetryState(summary.failedPanelIds);
         }
       }
@@ -2882,13 +3014,8 @@ export async function broadcastMessage(text, autoSubmit = true) {
       if (shouldClearFillPayload(summary, { hasText })) {
         document.getElementById('unified-input').value = '';
         resizeTextarea();
-        clearAllAttachments();
+        clearAllAttachments({ preservePendingSubmit: readyToSubmitPanelIds.size > 0 });
       }
-
-      setTimeout(() => {
-        statusEl.textContent = '';
-        statusEl.className = 'send-status';
-      }, 3000);
       return;
     }
 
@@ -2900,25 +3027,18 @@ export async function broadcastMessage(text, autoSubmit = true) {
 
     // Update status
     if (failed === 0) {
-      statusEl.textContent = shouldAutoSubmit
+      const statusText = shouldAutoSubmit
         ? `Sent to ${totalSuccessful} AI${totalSuccessful > 1 ? 's' : ''}`
         : `Filled ${totalSuccessful} input${totalSuccessful > 1 ? 's' : ''}`;
-      statusEl.className = 'send-status success';
+      setSendStatus(statusText, 'send-status success', { durationMs: 3000 });
     } else if (totalSuccessful > 0) {
-      statusEl.textContent = shouldAutoSubmit
+      const statusText = shouldAutoSubmit
         ? `Sent to ${totalSuccessful}/${totalCount}`
         : `Filled ${totalSuccessful}/${totalCount}`;
-      statusEl.className = 'send-status partial';
+      setSendStatus(statusText, 'send-status partial', { durationMs: 3000 });
     } else {
-      statusEl.textContent = shouldAutoSubmit ? 'Failed to send' : 'Failed to fill';
-      statusEl.className = 'send-status error';
+      setSendStatus(shouldAutoSubmit ? 'Failed to send' : 'Failed to fill', 'send-status error', { durationMs: 3000 });
     }
-
-    // Clear status after delay
-    setTimeout(() => {
-      statusEl.textContent = '';
-      statusEl.className = 'send-status';
-    }, 3000);
 
     if (shouldAutoSubmit && totalSuccessful > 0) {
       recordSendForRatingPrompt();
@@ -2940,12 +3060,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     }
   } catch (error) {
     console.error('Error in broadcastMessage:', error);
-    statusEl.textContent = 'Error occurred';
-    statusEl.className = 'send-status error';
-    setTimeout(() => {
-      statusEl.textContent = '';
-      statusEl.className = 'send-status';
-    }, 3000);
+    setSendStatus('Error occurred', 'send-status error', { durationMs: 3000 });
   } finally {
     // Always re-enable buttons and release broadcast gate
     sendBtn.disabled = false;
@@ -3054,17 +3169,33 @@ export async function sendToPanel(
   }
 }
 
-// Clear all input boxes (unified input + all panels)
+// Clear input boxes. During a partial attachment fill failure (some panels
+// filled cleanly while others failed), the first click clears only the
+// composer draft and failed panels so cleanly filled panels stay ready to
+// submit; a second click clears all panels and exits pending-submit state.
 async function clearAllInputs() {
+  cleanStalePanelRetryState(
+    panels,
+    pendingFillAttachmentIdsByPanel,
+    failedFillPanelIds,
+    readyToSubmitPanelIds,
+    submittedPanelIds
+  );
+
+  const isPartialFillClear = failedFillPanelIds.size > 0 && readyToSubmitPanelIds.size > 0;
+  const targetPanels = isPartialFillClear
+    ? panels.filter(panel => failedFillPanelIds.has(panel.id))
+    : panels;
+
   // Clear unified input
   document.getElementById('unified-input').value = '';
   resizeTextarea();
 
-  // Clear uploaded attachments
-  clearAllAttachments();
+  // Clear uploaded attachments (preserving ready panels on partial-failure clear)
+  clearAllAttachments({ preservePendingSubmit: isPartialFillClear });
 
-  // Send clear message to all panels
-  panels.forEach(panel => {
+  // Send clear message to targeted panels only
+  targetPanels.forEach(panel => {
     if (panel.iframe && panel.iframe.contentWindow) {
       postToPanelFrame(panel, {
         type: 'CLEAR_INPUT',
@@ -3074,7 +3205,11 @@ async function clearAllInputs() {
       });
     }
   });
-  showToast('All inputs cleared');
+  showToast(
+    isPartialFillClear
+      ? getLocalizedText('msgClearedDraftAndFailedPanels', 'Cleared draft and failed panels; filled panels kept')
+      : 'All inputs cleared'
+  );
 }
 
 // ===== Store Rating Prompt =====
@@ -3088,7 +3223,7 @@ function setRatingBannerVisible(visible) {
 
 async function refreshRatingBanner(state) {
   try {
-    setRatingBannerVisible(shouldShowRatingPrompt(state || await loadRatingPromptState()));
+    setRatingBannerVisible(shouldShowRatingPromptForRuntime(state || await loadRatingPromptState()));
   } catch (error) {
     console.warn('[Multi-Panel] Failed to load rating prompt state:', error);
   }
@@ -3105,7 +3240,10 @@ async function answerRatingPrompt(action) {
   setRatingBannerVisible(false);
   try {
     if (action === RATING_PROMPT_ACTIONS.RATE) {
-      await chrome.tabs.create({ url: RATING_PROMPT_REVIEW_URL });
+      const reviewUrl = getRatingPromptReviewUrl();
+      if (reviewUrl) {
+        await chrome.tabs.create({ url: reviewUrl });
+      }
     }
     await saveRatingPromptAction(action);
   } catch (error) {
@@ -3907,9 +4045,9 @@ function removeAttachment(attachmentId) {
   renderAttachmentPreviews();
 }
 
-function clearAllAttachments() {
+function clearAllAttachments({ preservePendingSubmit = false } = {}) {
   uploadedAttachments = [];
-  resetFillRetryState();
+  resetFillRetryState({ preservePendingSubmit });
   renderAttachmentPreviews();
 }
 
@@ -4000,6 +4138,7 @@ function createDocumentPreviewChip(doc) {
 // Create new chat for all panels
 async function newChatAllProviders() {
   const newChatBtn = document.getElementById('new-chat-btn');
+  resetFillRetryState();
 
   // Disable button during operation
   newChatBtn.disabled = true;
@@ -4065,6 +4204,7 @@ function scheduleTemporaryChatDeactivationRetry(panel, delay) {
 }
 
 async function temporaryChatAllProviders() {
+  resetFillRetryState();
   if (isTemporaryChatModeEnabled) {
     cancelTemporaryChatActivation({ restoreButton: false });
     startTemporaryChatDeactivationCycle();
@@ -4106,47 +4246,120 @@ async function temporaryChatAllProviders() {
   showToast('Temporary chat enabled where supported');
 }
 
-// Trigger send buttons only (no text injection) - used after Fill
-async function triggerSendButtons() {
+// Trigger send buttons only (no text injection) - used after Fill or pending attachment Submit
+async function triggerSendButtons({ targetPanels = null, fromPendingSubmit = false } = {}) {
   const sendBtn = document.getElementById('send-all-btn');
   const fillBtn = document.getElementById('fill-input-btn');
-  const statusEl = document.getElementById('send-status');
-  const sendFocusRequestId = restoreUnifiedInputFocusAfterSend(getSendFocusTrackedPanelsWithFrames());
+  const effectivePanels = Array.isArray(targetPanels)
+    ? targetPanels
+    : getSubmitTargetPanels(panels, readyToSubmitPanelIds);
+
+  if (effectivePanels.length === 0) {
+    return;
+  }
+
+  const trackedPanels = effectivePanels.filter(panel => (
+    isSendFocusTrackedProvider(panel.providerId) &&
+    panel.iframe &&
+    panel.iframe.contentWindow
+  ));
+  const sendFocusRequestId = restoreUnifiedInputFocusAfterSend(trackedPanels);
 
   try {
     sendBtn.disabled = true;
     fillBtn.disabled = true;
-    statusEl.textContent = 'Sending...';
-    statusEl.className = 'send-status';
+    setSendStatus('Sending...', 'send-status');
 
-    // Send TRIGGER_SEND message to all panels
-    panels.forEach(panel => {
-      if (panel.iframe && panel.iframe.contentWindow) {
-        postToPanelFrame(panel, {
-          type: 'TRIGGER_SEND',
+    // Send TRIGGER_SEND message to targeted panels and collect real per-panel outcomes
+    const settledResults = await Promise.allSettled(
+      effectivePanels.map(panel => {
+        if (!panel.iframe || !panel.iframe.contentWindow) {
+          return Promise.resolve({
+            ok: false,
+            panelId: panel.id,
+            provider: panel.providerId,
+            reason: 'control-not-found'
+          });
+        }
+
+        const waiter = createPanelActionResultWaiter({
+          target: window,
+          panel,
           requestId: sendFocusRequestId,
-          providerMode: getPanelProviderMode(panel),
-          context: 'multi-panel'
+          action: 'submit',
+          timeoutMs: PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS
         });
-      }
-    });
 
-    // Update status
-    statusEl.textContent = `Sent to ${panels.length} AIs`;
-    statusEl.className = 'send-status success';
+        try {
+          postToPanelFrame(panel, {
+            type: 'TRIGGER_SEND',
+            requestId: sendFocusRequestId,
+            providerMode: getPanelProviderMode(panel),
+            context: 'multi-panel'
+          });
+          return waiter.promise;
+        } catch (error) {
+          console.error(`Error triggering send for ${panel.providerId}:`, error);
+          waiter.cancel('injection-error');
+          return waiter.promise;
+        }
+      })
+    );
 
-    setTimeout(() => {
-      statusEl.textContent = '';
-      statusEl.className = 'send-status';
-    }, 3000);
+    const normalizedResults = normalizePanelResults(settledResults, effectivePanels);
+    const summary = summarizeSubmitResults(effectivePanels, normalizedResults);
+
+    for (const panelId of summary.succeededPanelIds) {
+      readyToSubmitPanelIds.delete(panelId);
+      submittedPanelIds.add(panelId);
+    }
+
+    // Count at most once per pending-submit fill cycle (never on empty-input triggers).
+    const shouldCountForRating =
+      fromPendingSubmit &&
+      summary.successfulCount > 0 &&
+      !pendingSubmitCycleRatingRecorded;
+    if (shouldCountForRating) {
+      pendingSubmitCycleRatingRecorded = true;
+      recordSendForRatingPrompt();
+    }
+
+    if (readyToSubmitPanelIds.size === 0 && failedFillPanelIds.size === 0) {
+      submittedPanelIds = new Set();
+      fillOutcomeState = null;
+      pendingSubmitCycleRatingRecorded = false;
+    }
+    updateActionButtons();
+
+    if (summary.failedCount === 0) {
+      setSendStatus(
+        `Sent to ${summary.successfulCount} AI${summary.successfulCount > 1 ? 's' : ''}`,
+        'send-status success',
+        { durationMs: 3000 }
+      );
+    } else if (summary.successfulCount > 0) {
+      setSendStatus(
+        `Sent to ${summary.successfulCount}/${summary.totalCount}; ${summary.failedCount} failed`,
+        'send-status partial',
+        { durationMs: 3000 }
+      );
+    } else {
+      setSendStatus(
+        `Submit failed: ${summary.failedCount}/${summary.totalCount} panels failed`,
+        'send-status error',
+        { durationMs: 3000 }
+      );
+    }
+
+    if (summary.failedCount > 0) {
+      const failedPanels = effectivePanels
+        .filter(panel => summary.failedPanelIds.has(panel.id))
+        .map(panel => `${panel.providerId}:${summary.failedReasons.get(panel.id) || 'injection-error'}`);
+      console.warn(`[Multi-Panel] Submit failed for panels: ${failedPanels.join(', ')}`);
+    }
   } catch (error) {
     console.error('Error in triggerSendButtons:', error);
-    statusEl.textContent = 'Error occurred';
-    statusEl.className = 'send-status error';
-    setTimeout(() => {
-      statusEl.textContent = '';
-      statusEl.className = 'send-status';
-    }, 3000);
+    setSendStatus('Error occurred', 'send-status error', { durationMs: 3000 });
   } finally {
     // Always re-enable buttons
     sendBtn.disabled = false;

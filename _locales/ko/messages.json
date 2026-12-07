@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Panelize가 마음에 드시나요? Chrome 웹 스토어에서 평가해 주세요"
+    "message": "Panelize가 마음에 드시나요? 간단히 평가해 주세요"
   },
   "ratingPromptRate": {
     "message": "평가하기"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "$1 제거"
+  },
+  "btnSubmitFilled": {
+    "message": "전송"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "전송 ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "채워진 패널 전송"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "채워진 패널 $1/$2개 전송"
+  },
+  "pendingSubmitHintAll": {
+    "message": "입력 완료 — 각 패널의 업로드를 확인한 뒤 전송을 클릭하세요"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 입력 완료 — 준비된 패널은 전송하거나 실패한 패널을 재시도하세요"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2개 패널 준비됨 — 전송을 클릭해 채워진 패널을 보내세요"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "초안 및 실패한 패널 지우기 (채워진 패널 유지)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "초안과 실패한 패널을 지웠습니다 (채워진 패널 유지)"
   }
 }

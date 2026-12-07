@@ -236,12 +236,12 @@ describe('multi-panel Gemini account selector & Send All cleared-panel retry', (
     });
   });
 
-  it('re-targets all panels on Send All after a partial image fill failure while Retry Failed targets only failed panels', async () => {
+  it('submits only cleanly filled panels on Send All after a partial image fill failure while Retry Failed targets only failed panels', async () => {
     const { mod, handleByProvider } = await bootMultiPanel(['deepseek', 'kimi']);
     const deepseek = handleByProvider.deepseek;
     const kimi = handleByProvider.kimi;
 
-    // Auto-reply to fill action messages from each fake panel window
+    // Auto-reply to fill and submit action messages from each fake panel window
     let kimiShouldSucceed = false;
     deepseek.fakeWindow.postMessage.mockImplementation((msg) => {
       if (msg?.type === 'INJECT_TEXT_WITH_IMAGES') {
@@ -256,6 +256,24 @@ describe('multi-panel Gemini account selector & Send All cleared-panel retry', (
                 action: 'fill',
                 status: 'succeeded',
                 succeededImageIds: (msg.fallbackImages || msg.images).map((i) => i.id),
+              },
+              source: deepseek.fakeWindow,
+              origin: 'https://chat.deepseek.com',
+            })
+          );
+        });
+      }
+      if (msg?.type === 'TRIGGER_SEND') {
+        queueMicrotask(() => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: {
+                type: 'PANELIZE_ACTION_RESULT',
+                context: 'multi-panel-action-result',
+                requestId: msg.requestId,
+                provider: 'deepseek',
+                action: 'submit',
+                status: 'succeeded',
               },
               source: deepseek.fakeWindow,
               origin: 'https://chat.deepseek.com',
@@ -339,19 +357,23 @@ describe('multi-panel Gemini account selector & Send All cleared-panel retry', (
     deepseek.fakeWindow.postMessage.mockClear();
     kimi.fakeWindow.postMessage.mockClear();
 
-    // Pass 3: User deleted DeepSeek's prompt and clicks Send All (autoSubmit = true) again!
-    // Must reach DeepSeek too with fallbackImages so cleared DeepSeek is re-populated.
-    kimiShouldSucceed = true;
+    // Pass 3: Send All (autoSubmit = true) in pending-submit state submits ONLY DeepSeek (does NOT re-fill or touch Kimi)
     await mod.broadcastMessage('Analyze this chart', true);
     expect(deepseek.fakeWindow.postMessage).toHaveBeenCalledTimes(1);
-    const deepseekPayload = deepseek.fakeWindow.postMessage.mock.calls[0][0];
-    expect(deepseekPayload).toMatchObject({
-      type: 'INJECT_TEXT_WITH_IMAGES',
-      text: 'Analyze this chart',
-      images: [],
-      retry: true,
+    expect(deepseek.fakeWindow.postMessage.mock.calls[0][0]).toMatchObject({
+      type: 'TRIGGER_SEND',
+      context: 'multi-panel',
     });
-    expect(deepseekPayload.fallbackImages).toHaveLength(1);
+    expect(kimi.fakeWindow.postMessage).not.toHaveBeenCalled();
+    expect(document.getElementById('send-status').textContent).toBe('Sent to 1 AI');
+
+    // Pass 4: Kimi recovers -> Retry Failed targets ONLY Kimi and finishes filling it
+    deepseek.fakeWindow.postMessage.mockClear();
+    kimi.fakeWindow.postMessage.mockClear();
+    kimiShouldSucceed = true;
+    await mod.broadcastMessage('Analyze this chart', false);
+    expect(deepseek.fakeWindow.postMessage).not.toHaveBeenCalled();
+    expect(kimi.fakeWindow.postMessage).toHaveBeenCalled();
     expect(document.getElementById('send-status').textContent).toBe('Filled 2 inputs');
   });
 

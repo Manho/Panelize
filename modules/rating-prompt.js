@@ -10,8 +10,44 @@ export const RATING_PROMPT_FIRST_THRESHOLD = 20;
 /** Further successful sends before the banner returns after "Later". */
 export const RATING_PROMPT_LATER_INTERVAL = 50;
 
+export const CWS_EXTENSION_ID = 'iokalaafkmjffolodkkgbbccmofbglii';
+
+/** Placeholder until Panelize's Microsoft Edge Add-ons extension ID is issued. */
+export const EDGE_EXTENSION_ID = null;
+
 export const RATING_PROMPT_REVIEW_URL =
   'https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii/reviews';
+
+const EDGE_REVIEW_URL_BASE =
+  'https://microsoftedge.microsoft.com/addons/detail/panelize';
+
+/**
+ * Resolves the store review URL strictly from the extension's runtime ID
+ * (never from browser user-agent sniffing). Returns `null` for unpacked builds
+ * or stores whose ID is not yet configured so the rating banner stays hidden
+ * while local send counts continue accumulating.
+ *
+ * @param {string | null | undefined} [extensionId]
+ * @param {{ cwsId?: string | null, edgeId?: string | null }} [storeIds]
+ * @returns {string | null}
+ */
+export function getRatingPromptReviewUrl(
+  extensionId = globalThis.chrome?.runtime?.id,
+  storeIds = { cwsId: CWS_EXTENSION_ID, edgeId: EDGE_EXTENSION_ID }
+) {
+  if (typeof extensionId !== 'string' || !extensionId) {
+    return null;
+  }
+  const cwsId = storeIds?.cwsId !== undefined ? storeIds.cwsId : CWS_EXTENSION_ID;
+  const edgeId = storeIds?.edgeId !== undefined ? storeIds.edgeId : EDGE_EXTENSION_ID;
+  if (cwsId && extensionId === cwsId) {
+    return RATING_PROMPT_REVIEW_URL;
+  }
+  if (edgeId && extensionId === edgeId) {
+    return `${EDGE_REVIEW_URL_BASE}/${edgeId}`;
+  }
+  return null;
+}
 
 export const RATING_PROMPT_ACTIONS = Object.freeze({
   RATE: 'rate',
@@ -72,6 +108,24 @@ export function recordSuccessfulSend(state) {
 export function shouldShowRatingPrompt(state) {
   const current = normalizeRatingPromptState(state);
   return !current.dismissed && current.sendCount >= current.nextPromptAt;
+}
+
+/**
+ * Checks whether the rating prompt banner should be displayed for the active
+ * extension runtime ID. Non-store or unconfigured builds return `false` while
+ * continuing to count sends locally.
+ *
+ * @param {RatingPromptState} state
+ * @param {string | null | undefined} [extensionId]
+ * @param {{ cwsId?: string | null, edgeId?: string | null }} [storeIds]
+ * @returns {boolean}
+ */
+export function shouldShowRatingPromptForRuntime(
+  state,
+  extensionId = globalThis.chrome?.runtime?.id,
+  storeIds
+) {
+  return Boolean(getRatingPromptReviewUrl(extensionId, storeIds)) && shouldShowRatingPrompt(state);
 }
 
 /**

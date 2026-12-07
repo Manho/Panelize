@@ -94,6 +94,107 @@ describe('deepseek content script integration', () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
+  it('reports failed submit ACK without dispatching Enter fallback when DeepSeek send button is disabled', () => {
+    const { editor, sendButton } = createDeepSeekDom({ sendDisabled: true });
+    const sendSpy = vi.fn();
+    const enterSpy = vi.fn();
+    sendButton.addEventListener('click', sendSpy);
+    editor.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') enterSpy(event);
+    });
+
+    const parentPostMessage = vi.fn();
+    const originalParentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent');
+    Object.defineProperty(window, 'parent', {
+      configurable: true,
+      value: { postMessage: parentPostMessage },
+    });
+
+    try {
+      dispatchMultiPanelMessage({
+        type: 'TRIGGER_SEND',
+        requestId: 'submit-disabled-deepseek',
+        context: 'multi-panel',
+      });
+
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(enterSpy).not.toHaveBeenCalled();
+      expect(parentPostMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'PANELIZE_ACTION_RESULT',
+          context: 'multi-panel-action-result',
+          requestId: 'submit-disabled-deepseek',
+          provider: 'deepseek',
+          action: 'submit',
+          status: 'failed',
+          reason: 'control-not-found',
+        }),
+        expect.stringMatching(/^chrome-extension:\/\//)
+      );
+    } finally {
+      if (originalParentDescriptor) {
+        Object.defineProperty(window, 'parent', originalParentDescriptor);
+      }
+    }
+  });
+
+  it('reports failed submit ACK without dispatching Enter fallback when Kimi send button is disabled', () => {
+    window.happyDOM.setURL('https://www.kimi.com/');
+    document.body.innerHTML = `
+      <div id="chat-box">
+        <div class="chat-editor">
+          <div class="chat-input-editor" contenteditable="true" role="textbox">Uploaded draft</div>
+          <div class="send-button-container disabled">Send</div>
+        </div>
+      </div>
+    `;
+    const editor = document.querySelector('.chat-input-editor');
+    const sendButton = document.querySelector('.send-button-container');
+    markVisible(editor);
+    markVisible(sendButton);
+
+    const sendSpy = vi.fn();
+    const enterSpy = vi.fn();
+    sendButton.addEventListener('click', sendSpy);
+    editor.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') enterSpy(event);
+    });
+
+    const parentPostMessage = vi.fn();
+    const originalParentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent');
+    Object.defineProperty(window, 'parent', {
+      configurable: true,
+      value: { postMessage: parentPostMessage },
+    });
+
+    try {
+      dispatchMultiPanelMessage({
+        type: 'TRIGGER_SEND',
+        requestId: 'submit-disabled-kimi',
+        context: 'multi-panel',
+      });
+
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(enterSpy).not.toHaveBeenCalled();
+      expect(parentPostMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'PANELIZE_ACTION_RESULT',
+          context: 'multi-panel-action-result',
+          requestId: 'submit-disabled-kimi',
+          provider: 'kimi',
+          action: 'submit',
+          status: 'failed',
+          reason: 'control-not-found',
+        }),
+        expect.stringMatching(/^chrome-extension:\/\//)
+      );
+    } finally {
+      if (originalParentDescriptor) {
+        Object.defineProperty(window, 'parent', originalParentDescriptor);
+      }
+    }
+  });
+
   it('uses the current sidebar new chat control for DeepSeek', () => {
     const { newChatControl } = createDeepSeekDom();
     const clickSpy = vi.fn();

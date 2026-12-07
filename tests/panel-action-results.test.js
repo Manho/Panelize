@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PANEL_ACTION_RESULT_CONTEXT,
+  PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
   PANELIZE_ACTION_RESULT,
   calculatePendingImageIds,
   cleanStalePanelRetryState,
@@ -10,11 +11,13 @@ import {
   getFillTargetPanels,
   getPanelActionResultTimeoutMs,
   getPanelBroadcastActionParams,
+  getSubmitTargetPanels,
   isMatchingPanelActionResult,
   mergePanelFillOutcomes,
   normalizeSucceededImageIds,
   shouldClearFillPayload,
   summarizeFillResults,
+  summarizeSubmitResults,
 } from '../modules/panel-action-results.js';
 
 function createPanel(id = 'panel-1', providerId = 'grok') {
@@ -521,5 +524,77 @@ describe('mergePanelFillOutcomes', () => {
       results: [skippedA, { ok: true, panelId: 'gone' }, null],
     });
     expect([...state.outcomes.keys()]).toEqual(['a']);
+  });
+});
+
+describe('submit target selection, submit ACK timeout, and summarizeSubmitResults (#134)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const panels = [
+    { id: 'panel-grok', providerId: 'grok' },
+    { id: 'panel-deepseek', providerId: 'deepseek' },
+    { id: 'panel-kimi', providerId: 'kimi' },
+  ];
+
+  it('targets only ready-to-submit panels when tracked, or all panels otherwise', () => {
+    expect(getSubmitTargetPanels(panels, new Set(['panel-grok', 'panel-kimi'])).map(p => p.id))
+      .toEqual(['panel-grok', 'panel-kimi']);
+    expect(getSubmitTargetPanels(panels, new Set())).toBe(panels);
+  });
+
+  it('tracks succeededPanelIds in summarizeFillResults and cleans stale ready/submitted IDs', () => {
+    const summary = summarizeFillResults(panels, [
+      { ok: true, panelId: 'panel-grok' },
+      { ok: true, skipped: true, panelId: 'panel-deepseek', reason: 'unsupported' },
+      { ok: false, panelId: 'panel-kimi', reason: 'preview-timeout' },
+    ]);
+    expect([...summary.succeededPanelIds]).toEqual(['panel-grok']);
+
+    const readyIds = new Set(['panel-grok', 'panel-stale']);
+    const submittedIds = new Set(['panel-deepseek', 'panel-gone']);
+    cleanStalePanelRetryState(panels, new Map(), new Set(), readyIds, submittedIds);
+    expect([...readyIds]).toEqual(['panel-grok']);
+    expect([...submittedIds]).toEqual(['panel-deepseek']);
+  });
+
+  it('reports submit-timeout when an action="submit" waiter times out', async () => {
+    const target = new EventTarget();
+    const { panel } = createPanel('panel-grok', 'grok');
+    const waiter = createPanelActionResultWaiter({
+      target,
+      panel,
+      requestId: 'submit-req-1',
+      action: 'submit',
+      timeoutMs: PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
+    });
+
+    await vi.advanceTimersByTimeAsync(PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS);
+    await expect(waiter.promise).resolves.toMatchObject({
+      ok: false,
+      panelId: 'panel-grok',
+      provider: 'grok',
+      reason: 'submit-timeout',
+    });
+  });
+
+  it('summarizes mixed submit results with per-panel failure reasons', () => {
+    const targetPanels = [panels[0], panels[1]];
+    const summary = summarizeSubmitResults(targetPanels, [
+      { ok: true, panelId: 'panel-grok', provider: 'grok' },
+      { ok: false, panelId: 'panel-deepseek', provider: 'deepseek', reason: 'control-not-found' },
+    ]);
+
+    expect(summary.totalCount).toBe(2);
+    expect(summary.successfulCount).toBe(1);
+    expect(summary.failedCount).toBe(1);
+    expect([...summary.succeededPanelIds]).toEqual(['panel-grok']);
+    expect([...summary.failedPanelIds]).toEqual(['panel-deepseek']);
+    expect(summary.failedReasons.get('panel-deepseek')).toBe('control-not-found');
   });
 });
