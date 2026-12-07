@@ -89,7 +89,7 @@
     <!-- Store rating prompt (shown after enough successful sends) -->
     <div id="rating-banner" class="rating-banner" role="status" hidden>
       <span class="material-symbols-outlined rating-banner-icon" aria-hidden="true">star</span>
-      <span class="rating-banner-text" data-i18n="ratingPromptMessage">Enjoying Panelize? Rate it on the Chrome Web Store</span>
+      <span class="rating-banner-text" data-i18n="ratingPromptMessage">Enjoying Panelize? Leave a quick rating</span>
       <div class="rating-banner-actions">
         <button id="rating-rate-btn" class="rating-banner-btn primary" data-i18n="ratingPromptRate">Rate</button>
         <button id="rating-later-btn" class="rating-banner-btn" data-i18n="ratingPromptLater">Later</button>
@@ -99,6 +99,7 @@
 
     <!-- Bottom Input Bar -->
     <footer id="input-bar">
+      <div id="pending-submit-hint" class="pending-submit-hint" role="status" hidden></div>
       <div class="input-container">
         <button id="prompt-library-btn" class="input-btn" title="Prompt Library">
           <span class="material-symbols-outlined">auto_awesome</span>

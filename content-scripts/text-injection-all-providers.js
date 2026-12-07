@@ -763,7 +763,7 @@
     });
   }
 
-  function postMultiPanelActionResult(requestId, provider, result) {
+  function postMultiPanelActionResult(requestId, provider, result, action = 'fill') {
     if (!requestId || !provider || window.parent === window) {
       return;
     }
@@ -779,7 +779,7 @@
       context: MULTI_PANEL_ACTION_RESULT_CONTEXT,
       requestId,
       provider,
-      action: 'fill',
+      action: action === 'submit' ? 'submit' : 'fill',
       status: isSkipped ? 'skipped' : (result.ok ? 'succeeded' : 'failed')
     };
 
@@ -7731,7 +7731,15 @@
           startChatgptSendTracking(event.data.requestId, provider);
         }
         console.log('[Text Injection] Triggering send for', provider);
-        clickSendButton(provider, providerMode);
+        const submitted = clickSendButton(provider, providerMode);
+        postMultiPanelActionResult(
+          event.data.requestId,
+          provider,
+          submitted
+            ? { ok: true }
+            : { ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND },
+          'submit'
+        );
       }
       return;
     }

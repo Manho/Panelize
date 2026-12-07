@@ -857,7 +857,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Enjoying Panelize? Rate it on the Chrome Web Store"
+    "message": "Enjoying Panelize? Leave a quick rating"
   },
   "ratingPromptRate": {
     "message": "Rate"
@@ -1239,5 +1239,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "Remove $1"
+  },
+  "btnSubmitFilled": {
+    "message": "Submit"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Submit ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Submit filled panels"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "Submit $1 of $2 filled panels"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Filled — verify uploads in each panel, then click Submit"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 filled — click Submit to send ready panels, or Retry Failed"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 panels ready — click Submit to send filled panels"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Clear draft & failed panels (keeps filled panels)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Cleared draft and failed panels; filled panels kept"
   }
 }

@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Panelize を気に入っていただけましたか？Chrome ウェブストアで評価をお願いします"
+    "message": "Panelize を気に入っていただけましたか？ぜひ評価をお願いします"
   },
   "ratingPromptRate": {
     "message": "評価する"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "$1 を削除"
+  },
+  "btnSubmitFilled": {
+    "message": "送信"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "送信 ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "入力済みのパネルを送信"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "入力済みの $1/$2 パネルを送信"
+  },
+  "pendingSubmitHintAll": {
+    "message": "入力完了 — 各パネルのアップロードを確認して「送信」をクリックしてください"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "$1/$2 入力完了 — 「送信」で準備済みパネルを送信、または失敗を再試行"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "$1/$2 パネルが準備完了 — 「送信」で入力済みパネルを送信"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "下書きと失敗パネルをクリア（入力済みパネルは保持）"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "下書きと失敗パネルをクリアしました（入力済みパネルは保持）"
   }
 }

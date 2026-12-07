@@ -842,7 +842,7 @@
     }
   },
   "ratingPromptMessage": {
-    "message": "Нравится Panelize? Оцените его в Интернет-магазине Chrome"
+    "message": "Нравится Panelize? Оставьте короткую оценку"
   },
   "ratingPromptRate": {
     "message": "Оценить"
@@ -1224,5 +1224,32 @@
   },
   "ariaRemoveAttachment": {
     "message": "Удалить $1"
+  },
+  "btnSubmitFilled": {
+    "message": "Отправить"
+  },
+  "btnSubmitFilledPartial": {
+    "message": "Отправить ($1/$2)"
+  },
+  "btnSubmitFilledTitle": {
+    "message": "Отправить заполненные панели"
+  },
+  "btnSubmitFilledPartialTitle": {
+    "message": "Отправить $1 из $2 заполненных панелей"
+  },
+  "pendingSubmitHintAll": {
+    "message": "Заполнено — проверьте загрузку в каждой панели и нажмите «Отправить»"
+  },
+  "pendingSubmitHintPartial": {
+    "message": "Заполнено $1/$2 — нажмите «Отправить» для готовых панелей или повторите для ошибок"
+  },
+  "pendingSubmitHintReadyOnly": {
+    "message": "Готово панелей: $1/$2 — нажмите «Отправить»"
+  },
+  "btnClearFailedAndDraftTitle": {
+    "message": "Очистить черновик и панели с ошибкой (сохранить заполненные)"
+  },
+  "msgClearedDraftAndFailedPanels": {
+    "message": "Черновик и панели с ошибкой очищены; заполненные панели сохранены"
   }
 }

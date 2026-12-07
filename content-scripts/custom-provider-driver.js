@@ -444,7 +444,7 @@
     userInteractionTracking = tracking;
   }
 
-  function postActionResult(requestId, providerId, result) {
+  function postActionResult(requestId, providerId, result, action = 'fill') {
     if (!requestId || !providerId) return;
     const isSkipped = Boolean(result.skipped);
     const hasSkippedAttachments =
@@ -457,7 +457,7 @@
       context: MULTI_PANEL_ACTION_RESULT_CONTEXT,
       requestId,
       provider: providerId,
-      action: 'fill',
+      action: action === 'submit' ? 'submit' : 'fill',
       status: isSkipped ? 'skipped' : (result.ok ? 'succeeded' : 'failed'),
     };
     if (Array.isArray(result.succeededImageIds)) {
@@ -3946,7 +3946,18 @@
         stopUserInteractionTracking();
       }
       const composer = findComposerElement();
-      void triggerSendWithSettle(composer, { waitForEnabledMs: 300 });
+      void triggerSendWithSettle(composer, { waitForEnabledMs: 300 })
+        .then((result) => {
+          postActionResult(event.data.requestId, providerId, result, 'submit');
+        })
+        .catch(() => {
+          postActionResult(
+            event.data.requestId,
+            providerId,
+            { ok: false, reason: ACTION_FAILURE_REASONS.INJECTION_ERROR },
+            'submit'
+          );
+        });
       return;
     }
 

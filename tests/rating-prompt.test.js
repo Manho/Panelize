@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CWS_EXTENSION_ID,
+  EDGE_EXTENSION_ID,
   RATING_PROMPT_ACTIONS,
   RATING_PROMPT_FIRST_THRESHOLD,
   RATING_PROMPT_LATER_INTERVAL,
@@ -8,11 +10,13 @@ import {
   applyRatingPromptAction,
   countSuccessfulSend,
   createInitialRatingPromptState,
+  getRatingPromptReviewUrl,
   loadRatingPromptState,
   normalizeRatingPromptState,
   recordSuccessfulSend,
   saveRatingPromptAction,
-  shouldShowRatingPrompt
+  shouldShowRatingPrompt,
+  shouldShowRatingPromptForRuntime
 } from '../modules/rating-prompt.js';
 
 function createMemoryStorage(initial = {}) {
@@ -144,5 +148,45 @@ describe('rating prompt storage', () => {
     expect(chrome.storage.local.set).toHaveBeenCalledWith({
       [RATING_PROMPT_STORAGE_KEY]: { sendCount: 5, nextPromptAt: 20, dismissed: false }
     });
+  });
+});
+
+describe('rating prompt chrome.runtime.id store routing', () => {
+  const readyState = sendTimes(createInitialRatingPromptState(), 20);
+
+  it('routes the Chrome Web Store extension ID to the CWS reviews URL', () => {
+    expect(CWS_EXTENSION_ID).toBe('iokalaafkmjffolodkkgbbccmofbglii');
+    expect(EDGE_EXTENSION_ID).toBeNull();
+    expect(getRatingPromptReviewUrl(CWS_EXTENSION_ID)).toBe(RATING_PROMPT_REVIEW_URL);
+    expect(shouldShowRatingPromptForRuntime(readyState, CWS_EXTENSION_ID)).toBe(true);
+  });
+
+  it('returns null and suppresses the banner for unknown, unpacked, or unconfigured Edge IDs while still counting sends', async () => {
+    expect(getRatingPromptReviewUrl('abcdefghijklmnopabcdefghijklmnop')).toBeNull();
+    expect(getRatingPromptReviewUrl(undefined)).toBeNull();
+    expect(getRatingPromptReviewUrl('')).toBeNull();
+    expect(shouldShowRatingPromptForRuntime(readyState, 'abcdefghijklmnopabcdefghijklmnop')).toBe(false);
+
+    // Local counting continues so accumulated sends carry forward once an Edge store ID is configured
+    const storage = createMemoryStorage();
+    for (let i = 0; i < RATING_PROMPT_FIRST_THRESHOLD; i += 1) {
+      await countSuccessfulSend(storage);
+    }
+    const stored = await loadRatingPromptState(storage);
+    expect(stored.sendCount).toBe(20);
+    expect(shouldShowRatingPromptForRuntime(stored, 'edgeunconfiguredid00000000000000')).toBe(false);
+    expect(
+      shouldShowRatingPromptForRuntime(stored, 'edgeconfiguredid0000000000000000', {
+        cwsId: CWS_EXTENSION_ID,
+        edgeId: 'edgeconfiguredid0000000000000000'
+      })
+    ).toBe(true);
+  });
+
+  it('routes a configured Edge extension ID to the Microsoft Edge Add-ons URL', () => {
+    const edgeId = 'edgeextensionid1234567890abcdefg';
+    expect(
+      getRatingPromptReviewUrl(edgeId, { cwsId: CWS_EXTENSION_ID, edgeId })
+    ).toBe(`https://microsoftedge.microsoft.com/addons/detail/panelize/${edgeId}`);
   });
 });

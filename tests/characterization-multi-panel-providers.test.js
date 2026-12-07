@@ -732,7 +732,7 @@ describe('characterization: multi-panel provider predicates, special cases, and 
 
       // Advance past the 12000ms SEND_FOCUS_RESTORE_DELAYS window:
       // Because aistudio is tracked and busy, activeSendFocusRequestId remains active!
-      vi.advanceTimersByTime(15000);
+      await vi.advanceTimersByTimeAsync(15000);
       unifiedInput.focus();
 
       // User interaction in aistudio cancels send focus restore and posts PANELIZE_RESTORE_USER_FOCUS

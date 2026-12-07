@@ -3,6 +3,7 @@ import { isProviderFrameOrigin } from './provider-open-url.js';
 export const PANELIZE_ACTION_RESULT = 'PANELIZE_ACTION_RESULT';
 export const PANEL_ACTION_RESULT_CONTEXT = 'multi-panel-action-result';
 export const PANEL_ACTION_RESULT_TIMEOUT_MS = 8000;
+export const PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS = 3000;
 export const PANEL_IMAGE_ACTION_RESULT_STEP_MS = 6500;
 export const PANEL_DOCUMENT_ACTION_RESULT_BASE_TIMEOUT_MS = 12000;
 export const PANEL_DOCUMENT_ACTION_RESULT_STEP_MS = 10000;
@@ -12,6 +13,7 @@ const ALLOWED_FAILURE_REASONS = new Set([
   'unsupported',
   'type-not-accepted',
   'preview-timeout',
+  'submit-timeout',
   'injection-error'
 ]);
 
@@ -170,18 +172,27 @@ export function calculatePendingImageIds(expectedImageIds = [], succeededImageId
 export const calculatePendingAttachmentIds = calculatePendingImageIds;
 
 /**
- * Cleans up stale panel IDs from retry tracking structures.
+ * Cleans up stale panel IDs from retry and pending-submit tracking structures.
  *
  * @param {Array<object>} panels - Current active panels.
  * @param {Map<string, Array<string>>} pendingFillImageIdsByPanel - Pending attachment IDs by panel.
  * @param {Set<string>} failedPanelIds - Failed panel IDs.
+ * @param {Set<string> | null} [readyToSubmitPanelIds=null] - Filled panels awaiting submit.
+ * @param {Set<string> | null} [submittedPanelIds=null] - Panels already submitted in this revision.
  */
-export function cleanStalePanelRetryState(panels, pendingFillImageIdsByPanel, failedPanelIds) {
+export function cleanStalePanelRetryState(
+  panels,
+  pendingFillImageIdsByPanel,
+  failedPanelIds,
+  readyToSubmitPanelIds = null,
+  submittedPanelIds = null
+) {
   const activeIds = new Set((panels || []).map(p => p.id));
-  if (failedPanelIds) {
-    for (const id of Array.from(failedPanelIds)) {
+  for (const idSet of [failedPanelIds, readyToSubmitPanelIds, submittedPanelIds]) {
+    if (!idSet) continue;
+    for (const id of Array.from(idSet)) {
       if (!activeIds.has(id)) {
-        failedPanelIds.delete(id);
+        idSet.delete(id);
       }
     }
   }
@@ -338,8 +349,9 @@ export function createPanelActionResultWaiter({
     target.addEventListener('message', handleMessage);
     timeoutId = setTimeout(() => {
       const empty = normalizeSucceededAttachmentIds(undefined, expectedIds, false);
+      const timeoutReason = action === 'submit' ? 'submit-timeout' : 'preview-timeout';
       settle({
-        ...createFailure(panel, 'preview-timeout'),
+        ...createFailure(panel, timeoutReason),
         succeededImageIds: empty,
         ...(includeAttachmentFieldsByDefault ? { succeededAttachmentIds: empty } : {})
       });
@@ -371,6 +383,73 @@ export function getFillTargetPanels(panels, failedPanelIds) {
     return panels;
   }
   return panels.filter(panel => failedPanelIds.has(panel.id));
+}
+
+/**
+ * Returns only panels that are ready to be submitted during a pending-submit
+ * step, or all panels when no subset is tracked.
+ *
+ * @param {Array<object>} panels - Current panel list.
+ * @param {Set<string>} readyToSubmitPanelIds - Panel IDs that filled cleanly.
+ * @returns {Array<object>} Panels targeted by the submit action.
+ */
+export function getSubmitTargetPanels(panels, readyToSubmitPanelIds) {
+  if (!readyToSubmitPanelIds || readyToSubmitPanelIds.size === 0) {
+    return panels;
+  }
+  return panels.filter(panel => readyToSubmitPanelIds.has(panel.id));
+}
+
+/**
+ * Summarizes per-panel results from a submit-only (`TRIGGER_SEND`) pass.
+ *
+ * @param {Array<object>} targetPanels - Panels targeted by the submit pass.
+ * @param {Array<object>} results - Normalized action results for targetPanels.
+ * @returns {{
+ *   totalCount: number,
+ *   successfulCount: number,
+ *   failedCount: number,
+ *   succeededPanelIds: Set<string>,
+ *   failedPanelIds: Set<string>,
+ *   failedReasons: Map<string, string>
+ * }}
+ */
+export function summarizeSubmitResults(targetPanels, results) {
+  const targetPanelIds = new Set((targetPanels || []).map(panel => panel.id));
+  const succeededPanelIds = new Set();
+  const failedPanelIds = new Set();
+  const failedReasons = new Map();
+
+  (results || []).forEach(result => {
+    if (!result?.panelId || !targetPanelIds.has(result.panelId)) {
+      return;
+    }
+    if (result.ok) {
+      succeededPanelIds.add(result.panelId);
+      failedPanelIds.delete(result.panelId);
+      failedReasons.delete(result.panelId);
+    } else {
+      failedPanelIds.add(result.panelId);
+      failedReasons.set(result.panelId, result.reason || 'injection-error');
+    }
+  });
+
+  // Any targeted panel without a result is treated as failed.
+  for (const panelId of targetPanelIds) {
+    if (!succeededPanelIds.has(panelId) && !failedPanelIds.has(panelId)) {
+      failedPanelIds.add(panelId);
+      failedReasons.set(panelId, 'injection-error');
+    }
+  }
+
+  return {
+    totalCount: targetPanelIds.size,
+    successfulCount: succeededPanelIds.size,
+    failedCount: failedPanelIds.size,
+    succeededPanelIds,
+    failedPanelIds,
+    failedReasons
+  };
 }
 
 function getPanelSetKey(panels) {
@@ -456,13 +535,19 @@ export function summarizeFillResults(panels, results, previousFailedPanelIds = n
 
   const failedCount = failedPanelIds.size;
   const skippedCount = skippedPanelIds.size;
-  const successfulCount = Math.max(0, panels.length - failedCount - skippedCount);
+  const succeededPanelIds = new Set(
+    panels
+      .map(panel => panel.id)
+      .filter(panelId => !failedPanelIds.has(panelId) && !skippedPanelIds.has(panelId))
+  );
+  const successfulCount = succeededPanelIds.size;
   const allSkipped = panels.length > 0 && failedCount === 0 && skippedCount === panels.length;
 
   return {
     successfulCount,
     skippedCount,
     failedCount,
+    succeededPanelIds,
     failedPanelIds,
     skippedPanelIds,
     partialSkippedPanelIds,
