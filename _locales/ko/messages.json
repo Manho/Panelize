@@ -1271,7 +1271,7 @@
     "message": "패널 최대화"
   },
   "panelRestoreTitle": {
-    "message": "패널 복원 (Esc)"
+    "message": "패널 복원"
   },
   "panelDragHandleTitle": {
     "message": "드래그하여 패널 순서 변경"

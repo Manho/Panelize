@@ -1271,7 +1271,7 @@
     "message": "パネルを最大化"
   },
   "panelRestoreTitle": {
-    "message": "パネルを元に戻す (Esc)"
+    "message": "パネルを元に戻す"
   },
   "panelDragHandleTitle": {
     "message": "ドラッグしてパネルを並べ替え"

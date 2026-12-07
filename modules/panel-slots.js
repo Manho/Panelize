@@ -72,19 +72,21 @@ export function normalizeMultiPanelSlots(
 }
 
 /**
- * Re-inserts foreign custom provider slots from `previousSlots` (custom IDs not
- * known on the local device) into `nextSlots` at their previous relative
- * positions, mirroring `preserveForeignCustomIds` for slot objects.
+ * Re-inserts non-openable synced slots from `previousSlots` (such as foreign
+ * custom provider IDs, known-but-unauthorized custom providers, or unauthorized
+ * optional built-in providers on another device) into `nextSlots` at their
+ * original relative positions, while allowing locally openable slots explicitly
+ * removed by the user to stay removed.
  *
  * @param {Array<{ providerId: string, accountIndex?: number }>} nextSlots
  * @param {unknown} previousSlots
- * @param {(id: string) => boolean} [isKnownId=hasProviderDescriptor]
+ * @param {(id: string) => boolean} [isOpenableId=hasProviderDescriptor]
  * @returns {Array<{ providerId: string, accountIndex?: number }>}
  */
 export function preserveForeignCustomSlots(
   nextSlots,
   previousSlots,
-  isKnownId = hasProviderDescriptor
+  isOpenableId = hasProviderDescriptor
 ) {
   const baseNext = normalizeMultiPanelSlots(nextSlots) || [];
   const basePrev = normalizeMultiPanelSlots(previousSlots);
@@ -92,15 +94,17 @@ export function preserveForeignCustomSlots(
     return baseNext;
   }
 
-  const checkKnown = typeof isKnownId === 'function' ? isKnownId : () => false;
+  const checkOpenable = typeof isOpenableId === 'function' ? isOpenableId : () => false;
+  const isPreservableId = (id) =>
+    CUSTOM_PROVIDER_ID_PATTERN.test(id) || hasProviderDescriptor(id);
   const remainingNextCounts = new Map();
   for (const slot of baseNext) {
     remainingNextCounts.set(slot.providerId, (remainingNextCounts.get(slot.providerId) || 0) + 1);
   }
 
   const survivingPrevCounts = new Map();
-  const seenForeign = new Set();
   const buckets = new Map();
+  let preservedCount = 0;
 
   let survivingSlot = 0;
   for (const slot of basePrev) {
@@ -113,8 +117,8 @@ export function preserveForeignCustomSlots(
       continue;
     }
 
-    if (CUSTOM_PROVIDER_ID_PATTERN.test(id) && !checkKnown(id) && !seenForeign.has(id)) {
-      seenForeign.add(id);
+    if (!checkOpenable(id) && isPreservableId(id)) {
+      preservedCount += 1;
       if (!buckets.has(survivingSlot)) {
         buckets.set(survivingSlot, []);
       }
@@ -122,7 +126,7 @@ export function preserveForeignCustomSlots(
     }
   }
 
-  if (seenForeign.size === 0) {
+  if (preservedCount === 0) {
     return baseNext;
   }
 
@@ -216,12 +220,15 @@ export function mergeSlotsIntoProviderOrder(
 /**
  * Synchronizes stored `multiPanelSlots` when Settings toggles, reorders, or
  * deletes providers. Preserves foreign custom slots and per-slot Gemini
- * `accountIndex` values, and returns `null` if no slots remain.
+ * `accountIndex` values, avoids regrouping interleaved duplicate slots unless
+ * the relative order of open providers actually changed, and returns `null` if
+ * no slots remain.
  *
  * @param {object} options
  * @param {unknown} options.currentSlots
  * @param {string[]} [options.enabledProviders]
  * @param {string[] | null} [options.providerOrder]
+ * @param {string[] | null} [options.previousProviderOrder]
  * @param {string[]} [options.removedProviderIds=[]]
  * @param {(id: string) => boolean} [options.isKnownId=hasProviderDescriptor]
  * @returns {Array<{ providerId: string, accountIndex?: number }> | null}
@@ -230,6 +237,7 @@ export function syncSlotsWithSettingsChange({
   currentSlots,
   enabledProviders,
   providerOrder = null,
+  previousProviderOrder = null,
   removedProviderIds = [],
   isKnownId = hasProviderDescriptor
 } = {}) {
@@ -260,20 +268,54 @@ export function syncSlotsWithSettingsChange({
 
   let orderedLocal = survivingLocal;
   if (Array.isArray(providerOrder) && providerOrder.length > 0 && survivingLocal.length > 1) {
-    const orderIndex = new Map();
-    providerOrder.forEach((id, idx) => {
-      if (!orderIndex.has(id)) {
-        orderIndex.set(id, idx);
+    const openUniqueOrder = [];
+    const seenOpen = new Set();
+    for (const slot of survivingLocal) {
+      if (!seenOpen.has(slot.providerId)) {
+        seenOpen.add(slot.providerId);
+        openUniqueOrder.push(slot.providerId);
       }
-    });
-    orderedLocal = survivingLocal
-      .map((slot, originalIdx) => ({
-        slot,
-        originalIdx,
-        rank: orderIndex.has(slot.providerId) ? orderIndex.get(slot.providerId) : Infinity
-      }))
-      .sort((a, b) => a.rank - b.rank || a.originalIdx - b.originalIdx)
-      .map((entry) => entry.slot);
+    }
+
+    const buildOrderIndex = (orderList) => {
+      const map = new Map();
+      orderList.forEach((id, idx) => {
+        if (!map.has(id)) {
+          map.set(id, idx);
+        }
+      });
+      return map;
+    };
+
+    const orderIndex = buildOrderIndex(providerOrder);
+    const sortUniqueByIndex = (ids, indexMap) =>
+      [...ids].sort((a, b) => {
+        const rankA = indexMap.has(a) ? indexMap.get(a) : Infinity;
+        const rankB = indexMap.has(b) ? indexMap.get(b) : Infinity;
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+        return openUniqueOrder.indexOf(a) - openUniqueOrder.indexOf(b);
+      });
+
+    const nextRelativeOrder = sortUniqueByIndex(openUniqueOrder, orderIndex);
+    const baselineRelativeOrder = Array.isArray(previousProviderOrder) && previousProviderOrder.length > 0
+      ? sortUniqueByIndex(openUniqueOrder, buildOrderIndex(previousProviderOrder))
+      : openUniqueOrder;
+    const relativeOrderChanged = nextRelativeOrder.some(
+      (id, idx) => id !== baselineRelativeOrder[idx]
+    );
+
+    if (relativeOrderChanged) {
+      orderedLocal = survivingLocal
+        .map((slot, originalIdx) => ({
+          slot,
+          originalIdx,
+          rank: orderIndex.has(slot.providerId) ? orderIndex.get(slot.providerId) : Infinity
+        }))
+        .sort((a, b) => a.rank - b.rank || a.originalIdx - b.originalIdx)
+        .map((entry) => entry.slot);
+    }
   }
 
   const preservedPrevious = normalized.filter((slot) => !removedSet.has(slot.providerId));
@@ -282,11 +324,17 @@ export function syncSlotsWithSettingsChange({
 }
 
 /**
- * Resolves the initial Multi-Panel slots following the locked priority:
- *   1. `multiPanelSlots` (SSOT)
- *   2. `providerOrder` + `enabledProviders`
- *   3. Legacy `multiPanelProviders` fallback (migration only)
- *   4. `defaultProviderIds`
+ * Resolves the initial Multi-Panel slots and reports which fallback source
+ * produced them so callers can distinguish explicit default Gemini slots
+ * (`source === 'slots'`) from legacy/order fallbacks that inherit global
+ * `geminiAccountIndex`.
+ *
+ * Priority:
+ *   1. `multiPanelSlots` (`'slots'`)
+ *   2. `providerOrder` + `enabledProviders` (`'providerOrder'`)
+ *   3. `enabledProviders` (`'enabledProviders'`)
+ *   4. Legacy `multiPanelProviders` (`'legacy'`)
+ *   5. `defaultProviderIds` (`'defaults'`)
  *
  * @param {object} options
  * @param {unknown} options.multiPanelSlots
@@ -294,11 +342,11 @@ export function syncSlotsWithSettingsChange({
  * @param {unknown} options.enabledProviders
  * @param {unknown} options.legacyMultiPanelProviders
  * @param {Iterable<string>} options.availableProviderIds
- * @param {string[]} options.defaultProviderIds
- * @param {number} options.maxCount
- * @returns {Array<{ providerId: string, accountIndex?: number }>}
+ * @param {string[]} [options.defaultProviderIds=[]]
+ * @param {number} [options.maxCount=DEFAULT_MAX_PANEL_SLOTS]
+ * @returns {{ slots: Array<{ providerId: string, accountIndex?: number }>, source: 'slots' | 'providerOrder' | 'enabledProviders' | 'legacy' | 'defaults' | 'empty' }}
  */
-export function resolveInitialPanelSlots({
+export function resolveInitialPanelSlotsWithSource({
   multiPanelSlots,
   providerOrder,
   enabledProviders,
@@ -310,7 +358,7 @@ export function resolveInitialPanelSlots({
   const availableSet = new Set(availableProviderIds || []);
   const limit = Math.max(0, Math.min(maxCount, DEFAULT_MAX_PANEL_SLOTS));
   if (limit === 0 || availableSet.size === 0) {
-    return [];
+    return { slots: [], source: 'empty' };
   }
 
   const fromSlots = normalizeMultiPanelSlots(multiPanelSlots, {
@@ -318,32 +366,47 @@ export function resolveInitialPanelSlots({
     maxSlots: limit
   });
   if (fromSlots && fromSlots.length > 0) {
-    return fromSlots;
+    return { slots: fromSlots, source: 'slots' };
   }
 
   if (Array.isArray(providerOrder) && providerOrder.length > 0) {
     const filtered = providerOrder.filter((id) => availableSet.has(id)).slice(0, limit);
     if (filtered.length > 0) {
-      return filtered.map((id) => createPanelSlot(id));
+      return { slots: filtered.map((id) => createPanelSlot(id)), source: 'providerOrder' };
     }
   }
 
   if (Array.isArray(enabledProviders) && enabledProviders.length > 0) {
     const filtered = enabledProviders.filter((id) => availableSet.has(id)).slice(0, limit);
     if (filtered.length > 0) {
-      return filtered.map((id) => createPanelSlot(id));
+      return { slots: filtered.map((id) => createPanelSlot(id)), source: 'enabledProviders' };
     }
   }
 
   if (Array.isArray(legacyMultiPanelProviders) && legacyMultiPanelProviders.length > 0) {
     const filtered = legacyMultiPanelProviders.filter((id) => availableSet.has(id)).slice(0, limit);
     if (filtered.length > 0) {
-      return filtered.map((id) => createPanelSlot(id));
+      return { slots: filtered.map((id) => createPanelSlot(id)), source: 'legacy' };
     }
   }
 
-  return (Array.isArray(defaultProviderIds) ? defaultProviderIds : [])
+  const defaults = (Array.isArray(defaultProviderIds) ? defaultProviderIds : [])
     .filter((id) => availableSet.has(id))
     .slice(0, limit)
     .map((id) => createPanelSlot(id));
+  return { slots: defaults, source: defaults.length > 0 ? 'defaults' : 'empty' };
+}
+
+/**
+ * Resolves the initial Multi-Panel slots following the locked priority:
+ *   1. `multiPanelSlots` (SSOT)
+ *   2. `providerOrder` + `enabledProviders`
+ *   3. Legacy `multiPanelProviders` fallback (migration only)
+ *   4. `defaultProviderIds`
+ *
+ * @param {object} options
+ * @returns {Array<{ providerId: string, accountIndex?: number }>}
+ */
+export function resolveInitialPanelSlots(options) {
+  return resolveInitialPanelSlotsWithSource(options).slots;
 }

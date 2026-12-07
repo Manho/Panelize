@@ -573,7 +573,7 @@ export function summarizeFillResults(panels, results, previousFailedPanelIds = n
     failedPanelIds,
     skippedPanelIds,
     partialSkippedPanelIds,
-    allSucceeded: panels.length > 0 && failedCount === 0,
+    allSucceeded: panels.length > 0 && failedCount === 0 && (successfulCount + skippedCount) === panels.length,
     allSkipped
   };
 }

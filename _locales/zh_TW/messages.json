@@ -1265,7 +1265,7 @@
     "message": "最大化面板"
   },
   "panelRestoreTitle": {
-    "message": "還原面板 (Esc)"
+    "message": "還原面板"
   },
   "panelDragHandleTitle": {
     "message": "拖曳以調整面板順序"

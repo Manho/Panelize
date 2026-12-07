@@ -23,8 +23,9 @@ import {
 import {
   createPanelSlot,
   mergeSlotsIntoProviderOrder,
+  normalizeMultiPanelSlots,
   preserveForeignCustomSlots,
-  resolveInitialPanelSlots
+  resolveInitialPanelSlotsWithSource
 } from '../modules/panel-slots.js';
 import {
   getCustomProviderOrigin,
@@ -230,6 +231,9 @@ let preMaximizeScrollLeft = 0;
 let panelResizeController = null;
 let pendingRestoredMutedSlots = null;
 let activePanelDrag = null;
+let lastWrittenSlotsSignature = '';
+let lastWrittenProviderOrderSignature = '';
+let hasExternalOrderChange = false;
 
 // Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
 const DRAG_HANDLE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
@@ -870,7 +874,7 @@ function syncPanelMaximizeButton(panelEl, isMaximized) {
     return;
   }
   const label = isMaximized
-    ? getLocalizedText('panelRestoreTitle', 'Restore panel (Esc)')
+    ? getLocalizedText('panelRestoreTitle', 'Restore panel')
     : getLocalizedText('panelMaximizeTitle', 'Maximize panel');
   btn.title = label;
   btn.setAttribute('aria-label', label);
@@ -981,7 +985,7 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
   updatePanelSelectors();
   panelResizeController?.refresh?.();
   void persistMutedSlotsToSession();
-  void saveProviderConfiguration();
+  void saveProviderConfiguration({ forceOrderMerge: true });
 
   if (restoreFocusHandle && movedPanel) {
     const nextHandle = document.getElementById(movedPanel.id)?.querySelector('.panel-drag-handle');
@@ -1123,7 +1127,7 @@ function populatePanelHeaderRight(
 
   const maximized = Boolean(panelId && maximizedPanelId === panelId);
   const maximizeLabel = maximized
-    ? getLocalizedText('panelRestoreTitle', 'Restore panel (Esc)')
+    ? getLocalizedText('panelRestoreTitle', 'Restore panel')
     : getLocalizedText('panelMaximizeTitle', 'Maximize panel');
   const maximizeBtn = createIconButtonWithMarkup(
     maximized ? 'maximize-panel-btn active' : 'maximize-panel-btn',
@@ -1453,6 +1457,9 @@ async function updatePanelGeminiAccountIndex(
   if (panel && isGeminiProvider(panel.providerId)) {
     panel.geminiAccountIndex = normalizedAccount;
     syncPanelGeminiAccountControl(panel);
+    if (panelAccountChanged && isPanelMuted(panel.id)) {
+      void persistMutedSlotsToSession();
+    }
   }
   currentGeminiAccountIndex = normalizedAccount;
 
@@ -1551,7 +1558,122 @@ function registerStorageChangeListener() {
         changes.geminiAccountIndex?.newValue
       );
     }
+
+    if (areaName === 'sync') {
+      if ('multiPanelSlots' in changes) {
+        const nextRawSlots = changes.multiPanelSlots?.newValue;
+        if (Array.isArray(nextRawSlots)) {
+          applyExternalMultiPanelSlotsOrder(nextRawSlots);
+        } else if (nextRawSlots === null && lastWrittenSlotsSignature !== '') {
+          lastWrittenSlotsSignature = '';
+          hasExternalOrderChange = true;
+        }
+      } else if ('providerOrder' in changes) {
+        const nextOrder = changes.providerOrder?.newValue;
+        const nextOrderSignature = Array.isArray(nextOrder) ? JSON.stringify(nextOrder) : '';
+        if (nextOrderSignature !== lastWrittenProviderOrderSignature) {
+          lastWrittenProviderOrderSignature = nextOrderSignature;
+          hasExternalOrderChange = true;
+        }
+      }
+    }
   });
+}
+
+function serializeSlotsSignature(slots) {
+  if (!Array.isArray(slots)) {
+    return '';
+  }
+  return JSON.stringify(
+    slots.map((slot) =>
+      slot.accountIndex !== undefined
+        ? `${slot.providerId}:${slot.accountIndex}`
+        : slot.providerId
+    )
+  );
+}
+
+function getSlotMatchKey(providerId, accountIndex) {
+  if (isGeminiProvider(providerId)) {
+    const normalized = normalizeGeminiAccountIndex(accountIndex);
+    return `${providerId}:${normalized === null ? '' : normalized}`;
+  }
+  return providerId;
+}
+
+function applyExternalMultiPanelSlotsOrder(rawSlots) {
+  const normalizedSlots = normalizeMultiPanelSlots(rawSlots);
+  if (!normalizedSlots) {
+    return false;
+  }
+
+  const signature = serializeSlotsSignature(normalizedSlots);
+  if (signature === lastWrittenSlotsSignature) {
+    hasExternalOrderChange = false;
+    return true;
+  }
+  lastWrittenSlotsSignature = signature;
+
+  if (panels.length <= 1 || !supportsMoveBefore() || maximizedPanelId || activePanelDrag) {
+    hasExternalOrderChange = true;
+    return false;
+  }
+
+  const remainingByKey = new Map();
+  for (const panel of panels) {
+    const key = getSlotMatchKey(panel.providerId, getPanelGeminiAccountIndex(panel));
+    if (!remainingByKey.has(key)) {
+      remainingByKey.set(key, []);
+    }
+    remainingByKey.get(key).push(panel);
+  }
+
+  const reorderedPanels = [];
+  for (const slot of normalizedSlots) {
+    const key = getSlotMatchKey(slot.providerId, slot.accountIndex);
+    const queue = remainingByKey.get(key);
+    if (queue && queue.length > 0) {
+      reorderedPanels.push(queue.shift());
+    }
+  }
+
+  if (reorderedPanels.length !== panels.length) {
+    hasExternalOrderChange = true;
+    return false;
+  }
+
+  const orderChanged = reorderedPanels.some((panel, idx) => panels[idx]?.id !== panel.id);
+  if (!orderChanged) {
+    hasExternalOrderChange = false;
+    return true;
+  }
+
+  const panelGrid = document.getElementById('panel-grid');
+  if (!panelGrid) {
+    hasExternalOrderChange = true;
+    return false;
+  }
+
+  for (let targetIdx = 0; targetIdx < reorderedPanels.length; targetIdx += 1) {
+    const desiredPanel = reorderedPanels[targetIdx];
+    const desiredEl = document.getElementById(desiredPanel.id);
+    const currentElements = Array.from(panelGrid.querySelectorAll(':scope > .panel-item'));
+    const currentIdx = currentElements.findIndex((el) => el.id === desiredPanel.id);
+    if (!desiredEl || currentIdx === -1) {
+      hasExternalOrderChange = true;
+      return false;
+    }
+    if (currentIdx !== targetIdx) {
+      panelGrid.moveBefore(desiredEl, currentElements[targetIdx] || null);
+    }
+  }
+
+  panels = reorderedPanels;
+  hasExternalOrderChange = false;
+  updatePanelSelectors();
+  panelResizeController?.refresh?.();
+  void persistMutedSlotsToSession();
+  return true;
 }
 
 function cancelUnifiedInputFocusRestore() {
@@ -2427,20 +2549,31 @@ async function restoreStateIfNeeded() {
         const restoredSlots = state.panels.map((p) =>
           createPanelSlot(p.providerId, p.geminiAccountIndex)
         );
+        const availableProviderIds = new Set(
+          (await getEnabledProviders()).map(({ id }) => id)
+        );
         const existing = await chrome.storage.sync.get({
           multiPanelSlots: null,
+          enabledProviders: null,
           multiPanelProviders: null
         });
-        const previousSlots = Array.isArray(existing?.multiPanelSlots)
-          ? existing.multiPanelSlots
-          : (Array.isArray(existing?.multiPanelProviders)
-            ? existing.multiPanelProviders.map((id) => createPanelSlot(id))
-            : null);
+        let previousSlots = null;
+        if (Array.isArray(existing?.multiPanelSlots)) {
+          previousSlots = existing.multiPanelSlots;
+        } else if (Array.isArray(existing?.multiPanelProviders)) {
+          const enabledSet = Array.isArray(existing?.enabledProviders)
+            ? new Set(existing.enabledProviders)
+            : null;
+          previousSlots = existing.multiPanelProviders
+            .filter((id) => !enabledSet || enabledSet.has(id) || !hasProviderDescriptor(id))
+            .map((id) => createPanelSlot(id));
+        }
         const nextMultiPanelSlots = preserveForeignCustomSlots(
           restoredSlots,
           previousSlots,
-          hasProviderDescriptor
+          (id) => availableProviderIds.has(id)
         );
+        lastWrittenSlotsSignature = serializeSlotsSignature(nextMultiPanelSlots);
         await chrome.storage.sync.set({ multiPanelSlots: nextMultiPanelSlots });
       }
 
@@ -2476,7 +2609,10 @@ async function initializePanels() {
     );
 
     const panelCount = LAYOUT_PANEL_COUNTS[currentLayout] || 4;
-    const initialSlots = resolveInitialPanelSlots({
+    const {
+      slots: initialSlots,
+      source: initialSlotsSource
+    } = resolveInitialPanelSlotsWithSource({
       multiPanelSlots: settings.multiPanelSlots,
       providerOrder: settings.providerOrder,
       enabledProviders: settings.enabledProviders,
@@ -2499,9 +2635,16 @@ async function initializePanels() {
     // Create all panels and load in parallel for fastest total time
     for (let i = 0; i < count; i++) {
       const slot = initialSlots[i];
-      let resolvedGeminiAccountIndex = isGeminiProvider(slot.providerId) && slot.accountIndex !== undefined
-        ? slot.accountIndex
-        : undefined;
+      let resolvedGeminiAccountIndex;
+      if (isGeminiProvider(slot.providerId)) {
+        if (slot.accountIndex !== undefined) {
+          resolvedGeminiAccountIndex = slot.accountIndex;
+        } else if (initialSlotsSource === 'slots') {
+          // Explicit Default (`null`) Gemini slots in multiPanelSlots must stay
+          // Default on reopen instead of inheriting global currentGeminiAccountIndex.
+          resolvedGeminiAccountIndex = null;
+        }
+      }
       if (restoredQueue && isGeminiProvider(slot.providerId)) {
         const matchIdx = restoredQueue.findIndex(entry => entry.providerId === slot.providerId);
         if (matchIdx !== -1) {
@@ -2999,7 +3142,7 @@ function updatePanelSelectors() {
   });
 }
 
-async function saveProviderConfiguration() {
+async function saveProviderConfiguration({ forceOrderMerge = false } = {}) {
   const slots = panels.map((p) =>
     createPanelSlot(
       p.providerId,
@@ -3007,32 +3150,95 @@ async function saveProviderConfiguration() {
     )
   );
   try {
+    const availableProviderIds = new Set(
+      (await getEnabledProviders()).map(({ id }) => id)
+    );
     const existing = await chrome.storage.sync.get({
       multiPanelSlots: null,
       providerOrder: null,
+      enabledProviders: null,
       multiPanelProviders: null
     });
-    const previousSlots = Array.isArray(existing?.multiPanelSlots)
-      ? existing.multiPanelSlots
-      : (Array.isArray(existing?.multiPanelProviders)
-        ? existing.multiPanelProviders.map((id) => createPanelSlot(id))
-        : null);
+    let previousSlots = null;
+    if (Array.isArray(existing?.multiPanelSlots)) {
+      previousSlots = existing.multiPanelSlots;
+    } else if (Array.isArray(existing?.multiPanelProviders)) {
+      const enabledSet = Array.isArray(existing?.enabledProviders)
+        ? new Set(existing.enabledProviders)
+        : null;
+      previousSlots = existing.multiPanelProviders
+        .filter((id) => !enabledSet || enabledSet.has(id) || !hasProviderDescriptor(id))
+        .map((id) => createPanelSlot(id));
+    }
+
+    if (forceOrderMerge) {
+      hasExternalOrderChange = false;
+    }
+
+    let slotsToSave = slots;
+    if (
+      hasExternalOrderChange &&
+      !forceOrderMerge &&
+      Array.isArray(existing?.providerOrder) &&
+      existing.providerOrder.length > 0 &&
+      slots.length > 1
+    ) {
+      const orderIndex = new Map();
+      existing.providerOrder.forEach((id, idx) => {
+        if (!orderIndex.has(id)) {
+          orderIndex.set(id, idx);
+        }
+      });
+      const openUnique = [];
+      const seenOpen = new Set();
+      for (const slot of slots) {
+        if (!seenOpen.has(slot.providerId)) {
+          seenOpen.add(slot.providerId);
+          openUnique.push(slot.providerId);
+        }
+      }
+      const externalUnique = [...openUnique].sort((a, b) => {
+        const rankA = orderIndex.has(a) ? orderIndex.get(a) : Infinity;
+        const rankB = orderIndex.has(b) ? orderIndex.get(b) : Infinity;
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+        return openUnique.indexOf(a) - openUnique.indexOf(b);
+      });
+      const relativeOrderDiffers = externalUnique.some((id, idx) => id !== openUnique[idx]);
+      if (relativeOrderDiffers) {
+        slotsToSave = slots
+          .map((slot, originalIdx) => ({
+            slot,
+            originalIdx,
+            rank: orderIndex.has(slot.providerId) ? orderIndex.get(slot.providerId) : Infinity
+          }))
+          .sort((a, b) => a.rank - b.rank || a.originalIdx - b.originalIdx)
+          .map((entry) => entry.slot);
+      }
+    }
+
     const nextMultiPanelSlots = preserveForeignCustomSlots(
-      slots,
+      slotsToSave,
       previousSlots,
-      hasProviderDescriptor
+      (id) => availableProviderIds.has(id)
     );
-    const allKnownIds = listProviderDescriptors().map(({ id }) => id);
-    const nextProviderOrder = mergeSlotsIntoProviderOrder(
-      nextMultiPanelSlots,
-      existing?.providerOrder,
-      allKnownIds
-    );
-    await chrome.storage.sync.set({
+    const syncPayload = {
       multiPanelSlots: nextMultiPanelSlots,
-      providerOrder: nextProviderOrder,
       multiPanelLayout: currentLayout
-    });
+    };
+    if (!hasExternalOrderChange || forceOrderMerge) {
+      const allKnownIds = listProviderDescriptors().map(({ id }) => id);
+      const nextProviderOrder = mergeSlotsIntoProviderOrder(
+        nextMultiPanelSlots,
+        existing?.providerOrder,
+        allKnownIds
+      );
+      syncPayload.providerOrder = nextProviderOrder;
+      lastWrittenProviderOrderSignature = JSON.stringify(nextProviderOrder);
+    }
+    lastWrittenSlotsSignature = serializeSlotsSignature(nextMultiPanelSlots);
+    await chrome.storage.sync.set(syncPayload);
   } catch (error) {
     console.error('Error saving provider configuration:', error);
   }
@@ -3540,19 +3746,25 @@ export async function broadcastMessage(text, autoSubmit = true) {
           setFillRetryState([]);
           pendingFillAttachmentIdsByPanel.clear();
         } else if (successfulCount > 0) {
-          setSendStatus(
-            `Filled ${successfulCount}/${totalCount}; ${failedCount} failed`,
-            'send-status partial',
-            { durationMs: 3000 }
-          );
+          const statusText = failedCount > 0
+            ? `Filled ${successfulCount}/${totalCount}; ${failedCount} failed`
+            : `Filled ${successfulCount}/${totalCount}`;
+          setSendStatus(statusText, 'send-status partial', { durationMs: 3000 });
           setFillRetryState(summary.failedPanelIds);
-        } else {
+        } else if (failedCount > 0) {
           setSendStatus(
             `Fill failed: ${failedCount}/${totalCount} panels failed`,
             'send-status error',
             { durationMs: 3000 }
           );
           setFillRetryState(summary.failedPanelIds);
+        } else {
+          setSendStatus(
+            `Filled 0/${totalCount}`,
+            'send-status partial',
+            { durationMs: 3000 }
+          );
+          setFillRetryState([]);
         }
       }
 

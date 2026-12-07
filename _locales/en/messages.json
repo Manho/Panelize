@@ -1286,7 +1286,7 @@
     "message": "Maximize panel"
   },
   "panelRestoreTitle": {
-    "message": "Restore panel (Esc)"
+    "message": "Restore panel"
   },
   "panelDragHandleTitle": {
     "message": "Drag to reorder panel"

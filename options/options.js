@@ -2525,7 +2525,6 @@ export async function deleteCustomProviderEntry(providerId) {
     syncUpdates.multiPanelSlots = syncSlotsWithSettingsChange({
       currentSlots: syncState.multiPanelSlots,
       enabledProviders: nextEnabled,
-      providerOrder: syncUpdates.providerOrder ?? syncState.providerOrder,
       removedProviderIds: [providerId],
       isKnownId: hasProviderDescriptor
     });
@@ -3606,6 +3605,7 @@ export async function saveProviderOrder(container) {
       currentSlots: settings.multiPanelSlots,
       enabledProviders: newEnabledOrder,
       providerOrder: newOrder,
+      previousProviderOrder: previousOrder,
       isKnownId: hasProviderDescriptor
     });
     await saveSetting('multiPanelSlots', nextSlots);
@@ -3663,7 +3663,6 @@ export async function toggleProvider(providerId) {
     settingsUpdate.multiPanelSlots = syncSlotsWithSettingsChange({
       currentSlots: settings.multiPanelSlots,
       enabledProviders,
-      providerOrder,
       isKnownId: hasProviderDescriptor
     });
   }
@@ -4010,9 +4009,6 @@ async function importData(file) {
         settingsToImport.multiPanelSlots = syncSlotsWithSettingsChange({
           currentSlots: data.settings.multiPanelSlots,
           enabledProviders: currentSettings.enabledProviders,
-          providerOrder: Array.isArray(data.settings.providerOrder)
-            ? data.settings.providerOrder
-            : currentSettings.providerOrder,
           isKnownId: hasProviderDescriptor
         });
       }
