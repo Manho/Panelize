@@ -484,7 +484,7 @@ function orderByGrid(panels) {
  * @returns {Promise<SnapshotCaptureResult>}
  */
 export async function captureCurrentView({
-  source, grid, panels, prompt, hideCursor = false, beforeGrab = async () => {}, signal
+  source, grid, panels, prompt, hideCursor = false, compact = false, beforeGrab = async () => {}, signal
 }) {
   const bridge = createSnapshotBridge();
   const checkLayout = watchLayout(grid, panels);
@@ -497,6 +497,52 @@ export async function captureCurrentView({
     try {
       throwIfAborted(signal);
       checkLayout();
+      if (compact && visiblePanels.length > 0) {
+        const rows = groupCellsIntoRows(visiblePanels.map((panel) => {
+          const rect = intersectRects(panel.rect, area);
+          return { panel, rect, height: rect.height };
+        }));
+        const layout = layoutStitchedGrid({
+          rows,
+          gridLeft: area.left,
+          gridWidth: area.width,
+          compact: true
+        });
+        const frameScale = frame.width / window.innerWidth;
+        const scale = Math.min(frameScale, SNAPSHOT_MAX_CAPTURE_WIDTH / layout.width);
+        const canvas = createCanvas(layout.width * scale, layout.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = window.getComputedStyle(grid).backgroundColor || '#e0e0e0';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const px = (value) => Math.round(value * scale);
+        const cellBitmaps = [];
+        try {
+          for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+            const row = rows[rowIndex];
+            const placedRow = layout.rows[rowIndex];
+            for (let cellIndex = 0; cellIndex < row.length; cellIndex += 1) {
+              const cell = row[cellIndex];
+              const placed = placedRow.cells[cellIndex];
+              const cropped = await cropPageRect(frame, cell.rect, scale);
+              cellBitmaps.push(cropped);
+              ctx.drawImage(cropped, px(placed.x), px(placed.y), px(placed.width), px(placed.height));
+            }
+          }
+        } finally {
+          cellBitmaps.forEach((bmp) => bmp.close?.());
+        }
+        return {
+          content: canvas,
+          scale,
+          names: visiblePanels.map((panel) => panel.name),
+          currentViewOnly: [],
+          outOfView,
+          truncated: [],
+          interrupted: [],
+          screens: 1,
+          alignment: visiblePanels.map((panel, index) => describeAlignment(panel.name, states[index]))
+        };
+      }
       const { bitmap, scale } = await cropCapturedFrame(frame, area, {
         maxWidth: SNAPSHOT_MAX_CAPTURE_WIDTH
       });
@@ -538,7 +584,7 @@ export async function captureCurrentView({
  * @returns {Promise<SnapshotCaptureResult>}
  */
 export async function captureFullAnswers({
-  source, grid, panels, prompt, getChromeHeight, hideCursor = false, beforeGrab = async () => {}, signal,
+  source, grid, panels, prompt, getChromeHeight, hideCursor = false, compact = false, beforeGrab = async () => {}, signal,
   onProgress = () => {}
 }) {
   const bridge = createSnapshotBridge();
@@ -698,7 +744,7 @@ export async function captureFullAnswers({
         onProgress({ step: screens, total: estimateTotal() });
       }
 
-      const content = drawStitchedGrid({ cells, rows, area, scale, budget, grid });
+      const content = drawStitchedGrid({ cells, rows, area, scale, budget, grid, compact });
       // Short of its end because the page stopped answering or scrolling.
       const isInterrupted = (cell) => Boolean(cell.interrupted || cell.track?.stalled);
       const isCut = (cell) => Boolean(cell.track)
@@ -753,7 +799,7 @@ function getCellFillColor(cell) {
   return sampleFillColor(last?.bitmap || cell.head);
 }
 
-function drawStitchedGrid({ cells, rows, area, scale, budget, grid }) {
+function drawStitchedGrid({ cells, rows, area, scale, budget, grid, compact = false }) {
   // Fit what was actually captured, which can differ from the estimate.
   const rowBudget = budget - STITCH_GRID_PADDING * 2 - STITCH_GRID_GAP * Math.max(0, rows.length - 1);
   const fitted = allocateRowContentHeights(rows.map((row) => {
@@ -776,7 +822,8 @@ function drawStitchedGrid({ cells, rows, area, scale, budget, grid }) {
       });
     }),
     gridLeft: area.left,
-    gridWidth: area.width
+    gridWidth: area.width,
+    compact
   });
 
   const canvas = createCanvas(layout.width * scale, layout.height * scale);

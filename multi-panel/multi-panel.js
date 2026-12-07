@@ -114,6 +114,7 @@ import {
   createBroadcastGate,
   createPanelActionResultWaiter,
   determinePanelMessageType,
+  getActiveTargetPanels,
   getFillTargetPanels,
   getPanelActionResultTimeoutMs,
   getPanelBroadcastActionParams,
@@ -152,6 +153,14 @@ import {
   updatePanelFitState
 } from '../modules/panel-fit.js';
 import { setupPanelResize } from '../modules/panel-resize.js';
+import {
+  MULTI_PANEL_MUTED_SLOTS_KEY,
+  matchRestoredMutedPanelIds,
+  reorderPanelElementWithMoveBefore,
+  resolvePanelDropTargetIndex,
+  serializeMutedPanelSlots,
+  supportsMoveBefore
+} from '../modules/panel-reorder.js';
 import {
   DEFAULT_POPUP_HEIGHT,
   DEFAULT_POPUP_WIDTH,
@@ -215,6 +224,20 @@ let tempChatButtonRestoreTimerId = null;
 let isTemporaryChatModeEnabled = false;
 let customApiHostBridge = null;
 let customSwRecoveryController = null;
+let mutedPanelIds = new Set();
+let maximizedPanelId = null;
+let preMaximizeScrollLeft = 0;
+let panelResizeController = null;
+let pendingRestoredMutedSlots = null;
+let activePanelDrag = null;
+
+// Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
+const DRAG_HANDLE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+const MUTE_ACTIVE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
+const MUTE_MUTED_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>';
+const MAXIMIZE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6h-2V7.41l-4.29 4.3-1.42-1.42L16.59 6H14V4zM4 14h2v2.59l4.29-4.3 1.42 1.42L7.41 18H10v2H4v-6z"/></svg>';
+const RESTORE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 5.41L15.41 10H18v2h-6V6h2v2.59L18.59 4 20 5.41zM4 18.59L8.59 14H6v-2h6v6h-2v-2.59L5.41 20 4 18.59z"/></svg>';
+const CHIP_MUTED_ICON_SVG = '<svg class="panel-selector-mute-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>';
 
 function getResolvedHostTheme() {
   return isDarkThemeActive() ? 'dark' : 'light';
@@ -231,22 +254,22 @@ function isDarkThemeActive() {
 function getDropdownThemePalette() {
   if (isDarkThemeActive()) {
     return {
-      menuBackground: '#2d2d2d',
-      menuBorder: '#444',
-      menuText: '#e0e0e0',
-      itemHoverBackground: '#3a3a3a',
-      selectedBackground: '#1a3a5a',
-      selectedText: '#64b5f6'
+      menuBackground: '#272724',
+      menuBorder: 'rgba(255, 255, 255, 0.16)',
+      menuText: '#f3f2ee',
+      itemHoverBackground: '#2c2c29',
+      selectedBackground: 'rgba(110, 168, 254, 0.18)',
+      selectedText: '#8db4ff'
     };
   }
 
   return {
-    menuBackground: 'white',
-    menuBorder: '#e0e0e0',
-    menuText: '#333',
-    itemHoverBackground: '#f5f5f5',
-    selectedBackground: '#e3f2fd',
-    selectedText: '#1976d2'
+    menuBackground: '#ffffff',
+    menuBorder: 'rgba(26, 26, 26, 0.14)',
+    menuText: '#1a1a1a',
+    itemHoverBackground: '#f6f4f0',
+    selectedBackground: '#ebf2fe',
+    selectedText: '#174bab'
   };
 }
 
@@ -349,7 +372,7 @@ async function init() {
   // Load saved settings
   await loadSettings();
 
-  await setupPanelResize({
+  panelResizeController = await setupPanelResize({
     grid: document.getElementById('panel-grid'),
     getLayout: () => currentLayout,
     storage: chrome.storage.local,
@@ -723,10 +746,359 @@ function createGeminiAccountSelectElement(accountIndex = currentGeminiAccountInd
   return select;
 }
 
+function isPanelMuted(panelId) {
+  return mutedPanelIds.has(panelId);
+}
+
+function getActivePanels(panelList = panels) {
+  return getActiveTargetPanels(panelList, mutedPanelIds);
+}
+
+async function loadMutedSlotsFromSession() {
+  if (typeof chrome?.storage?.session?.get !== 'function') {
+    return [];
+  }
+  try {
+    const result = await chrome.storage.session.get(MULTI_PANEL_MUTED_SLOTS_KEY);
+    return Array.isArray(result?.[MULTI_PANEL_MUTED_SLOTS_KEY])
+      ? result[MULTI_PANEL_MUTED_SLOTS_KEY]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function persistMutedSlotsToSession() {
+  if (typeof chrome?.storage?.session?.set !== 'function') {
+    return;
+  }
+  try {
+    const serialized = serializeMutedPanelSlots(panels, mutedPanelIds, getPanelGeminiAccountIndex);
+    await chrome.storage.session.set({
+      [MULTI_PANEL_MUTED_SLOTS_KEY]: serialized
+    });
+  } catch {
+    // Gracefully ignore session storage errors when mocked or unavailable.
+  }
+}
+
+function syncPanelMutedVisual(panelEl, panelId) {
+  if (!panelEl) {
+    return;
+  }
+  const muted = isPanelMuted(panelId);
+  panelEl.classList.toggle('is-muted', muted);
+  panelEl.dataset.muted = muted ? 'true' : 'false';
+
+  const muteBtn = panelEl.querySelector('.mute-panel-btn');
+  if (muteBtn) {
+    const label = muted
+      ? getLocalizedText('panelUnmuteTitle', 'Unmute panel (include in Send All & Share)')
+      : getLocalizedText('panelMuteTitle', 'Mute panel (exclude from Send All & Share)');
+    muteBtn.title = label;
+    muteBtn.setAttribute('aria-label', label);
+    muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    muteBtn.classList.toggle('active', muted);
+    muteBtn.innerHTML = muted ? MUTE_MUTED_ICON_SVG : MUTE_ACTIVE_ICON_SVG;
+  }
+
+  const badgeEl = panelEl.querySelector('.panel-muted-badge');
+  if (badgeEl) {
+    badgeEl.hidden = !muted;
+    if (muted) {
+      badgeEl.textContent = getLocalizedText('panelMutedBadge', 'Muted');
+    }
+  }
+}
+
+function setPanelMuted(panelId, muted, { persist = true } = {}) {
+  const panel = panels.find(p => p.id === panelId);
+  if (!panel) {
+    return;
+  }
+
+  const nextMuted = Boolean(muted);
+  const changed = nextMuted ? !mutedPanelIds.has(panelId) : mutedPanelIds.has(panelId);
+  if (nextMuted) {
+    mutedPanelIds.add(panelId);
+    clearPanelPendingSubmitState(panelId);
+  } else {
+    mutedPanelIds.delete(panelId);
+  }
+
+  // Keep remaining active panels' fill outcomes valid when muting/unmuting mid-cycle.
+  if (fillOutcomeState && fillOutcomeState.outcomes instanceof Map) {
+    const activeIds = getActivePanels(panels)
+      .map(p => p.id)
+      .filter(id => typeof id === 'string')
+      .sort()
+      .join('\u0000');
+    fillOutcomeState.panelKey = activeIds;
+  }
+
+  const panelEl = document.getElementById(panelId);
+  syncPanelMutedVisual(panelEl, panelId);
+  updatePanelSelectors();
+  updateActionButtons();
+
+  if (persist && changed) {
+    void persistMutedSlotsToSession();
+  }
+}
+
+function togglePanelMuted(panelId) {
+  setPanelMuted(panelId, !isPanelMuted(panelId));
+}
+
+function isAnyModalOrMenuOpen() {
+  if (isCapturingSnapshot) {
+    return true;
+  }
+  const modalIds = ['layout-modal', 'prompt-modal', 'prompt-editor-modal', 'variable-modal', 'share-modal'];
+  for (const modalId of modalIds) {
+    const modal = document.getElementById(modalId);
+    if (modal && modal.style.display !== 'none') {
+      return true;
+    }
+  }
+  return Boolean(document.querySelector('.add-panel-menu, .provider-switcher-menu, [role="menu"]'));
+}
+
+function syncPanelMaximizeButton(panelEl, isMaximized) {
+  const btn = panelEl?.querySelector('.maximize-panel-btn');
+  if (!btn) {
+    return;
+  }
+  const label = isMaximized
+    ? getLocalizedText('panelRestoreTitle', 'Restore panel (Esc)')
+    : getLocalizedText('panelMaximizeTitle', 'Maximize panel');
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-pressed', isMaximized ? 'true' : 'false');
+  btn.classList.toggle('active', isMaximized);
+  btn.innerHTML = isMaximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG;
+}
+
+function syncDragHandlesVisibility() {
+  const canDrag = supportsMoveBefore() && panels.length > 1 && !maximizedPanelId;
+  document.querySelectorAll('#panel-grid .panel-drag-handle').forEach((handle) => {
+    handle.hidden = !canDrag;
+    handle.disabled = !canDrag;
+  });
+}
+
+function cancelActivePanelDrag() {
+  if (!activePanelDrag) {
+    return;
+  }
+  const { draggedEl, panelElements } = activePanelDrag;
+  draggedEl?.classList.remove('is-dragging');
+  panelElements?.forEach((el) => {
+    el.classList.remove('is-drag-over-before', 'is-drag-over-after');
+  });
+  document.body.classList.remove('panel-reordering');
+  activePanelDrag = null;
+}
+
+function maximizePanel(panelId) {
+  const panelGrid = document.getElementById('panel-grid');
+  const panel = panels.find(p => p.id === panelId);
+  const panelEl = document.getElementById(panelId);
+  if (!panelGrid || !panel || !panelEl) {
+    return;
+  }
+
+  cancelActivePanelDrag();
+
+  if (!maximizedPanelId) {
+    preMaximizeScrollLeft = panelGrid.scrollLeft || 0;
+    panelGrid.scrollLeft = 0;
+  }
+
+  maximizedPanelId = panelId;
+  panelGrid.classList.add('has-maximized-panel');
+
+  Array.from(panelGrid.querySelectorAll(':scope > .panel-item')).forEach((el) => {
+    const isTarget = el.id === panelId;
+    el.classList.toggle('is-maximized', isTarget);
+    el.classList.toggle('is-maximize-sibling', !isTarget);
+    el.inert = !isTarget;
+    syncPanelMaximizeButton(el, isTarget);
+  });
+
+  syncDragHandlesVisibility();
+  updatePanelFit(panel);
+}
+
+function restoreMaximizedPanel() {
+  if (!maximizedPanelId) {
+    return false;
+  }
+  const panelGrid = document.getElementById('panel-grid');
+  maximizedPanelId = null;
+
+  if (panelGrid) {
+    panelGrid.classList.remove('has-maximized-panel');
+    Array.from(panelGrid.querySelectorAll(':scope > .panel-item')).forEach((el) => {
+      el.classList.remove('is-maximized', 'is-maximize-sibling');
+      el.inert = false;
+      syncPanelMaximizeButton(el, false);
+    });
+    panelGrid.scrollLeft = preMaximizeScrollLeft;
+  }
+  preMaximizeScrollLeft = 0;
+  syncDragHandlesVisibility();
+  panelResizeController?.refresh?.();
+  panels.forEach(updatePanelFit);
+  return true;
+}
+
+function toggleMaximizePanel(panelId) {
+  if (maximizedPanelId === panelId) {
+    restoreMaximizedPanel();
+  } else {
+    maximizePanel(panelId);
+  }
+}
+
+function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } = {}) {
+  if (!supportsMoveBefore() || maximizedPanelId) {
+    return false;
+  }
+  const panelGrid = document.getElementById('panel-grid');
+  if (!panelGrid) {
+    return false;
+  }
+
+  const panelElements = Array.from(panelGrid.querySelectorAll(':scope > .panel-item'));
+  if (!reorderPanelElementWithMoveBefore(panelGrid, panelElements, fromIndex, toIndex)) {
+    return false;
+  }
+
+  const [movedPanel] = panels.splice(fromIndex, 1);
+  panels.splice(toIndex, 0, movedPanel);
+
+  updatePanelSelectors();
+  panelResizeController?.refresh?.();
+  void persistMutedSlotsToSession();
+  void saveProviderConfiguration();
+
+  if (restoreFocusHandle && movedPanel) {
+    const nextHandle = document.getElementById(movedPanel.id)?.querySelector('.panel-drag-handle');
+    nextHandle?.focus?.({ preventScroll: true });
+  }
+  return true;
+}
+
+function bindPanelDragHandle(handleEl, panelId) {
+  if (!handleEl || handleEl.dataset.dragBound === 'true') {
+    return;
+  }
+  handleEl.dataset.dragBound = 'true';
+
+  const updateDropIndicator = (state, nextTargetIndex) => {
+    state.panelElements.forEach((el, idx) => {
+      el.classList.toggle(
+        'is-drag-over-before',
+        nextTargetIndex !== state.fromIndex && idx === nextTargetIndex && nextTargetIndex < state.fromIndex
+      );
+      el.classList.toggle(
+        'is-drag-over-after',
+        nextTargetIndex !== state.fromIndex && idx === nextTargetIndex && nextTargetIndex > state.fromIndex
+      );
+    });
+    state.targetIndex = nextTargetIndex;
+  };
+
+  handleEl.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !supportsMoveBefore() || maximizedPanelId || panels.length <= 1) {
+      return;
+    }
+    const panelGrid = document.getElementById('panel-grid');
+    if (!panelGrid) {
+      return;
+    }
+    const panelElements = Array.from(panelGrid.querySelectorAll(':scope > .panel-item'));
+    const fromIndex = panelElements.findIndex((el) => el.id === panelId);
+    if (fromIndex === -1) {
+      return;
+    }
+
+    event.preventDefault();
+    try {
+      handleEl.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic pointer events in unit tests may not support capture.
+    }
+
+    const draggedEl = panelElements[fromIndex];
+    const panelRects = panelElements.map((el) => el.getBoundingClientRect());
+    draggedEl.classList.add('is-dragging');
+    document.body.classList.add('panel-reordering');
+
+    activePanelDrag = {
+      handleEl,
+      pointerId: event.pointerId,
+      panelId,
+      draggedEl,
+      panelElements,
+      panelRects,
+      fromIndex,
+      targetIndex: fromIndex
+    };
+  });
+
+  handleEl.addEventListener('pointermove', (event) => {
+    if (!activePanelDrag || activePanelDrag.handleEl !== handleEl) {
+      return;
+    }
+    const targetIndex = resolvePanelDropTargetIndex(
+      activePanelDrag.panelRects,
+      activePanelDrag.fromIndex,
+      event.clientX,
+      event.clientY
+    );
+    updateDropIndicator(activePanelDrag, targetIndex);
+  });
+
+  const finishDrag = (commit) => {
+    if (!activePanelDrag || activePanelDrag.handleEl !== handleEl) {
+      return;
+    }
+    const { fromIndex, targetIndex } = activePanelDrag;
+    cancelActivePanelDrag();
+    if (commit && targetIndex !== fromIndex) {
+      reorderPanelByIndex(fromIndex, targetIndex);
+    }
+  };
+
+  handleEl.addEventListener('pointerup', () => finishDrag(true));
+  handleEl.addEventListener('pointercancel', () => finishDrag(false));
+  handleEl.addEventListener('lostpointercapture', () => finishDrag(false));
+
+  handleEl.addEventListener('keydown', (event) => {
+    if (!supportsMoveBefore() || maximizedPanelId || panels.length <= 1) {
+      return;
+    }
+    const delta = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (!delta) {
+      return;
+    }
+    const currentIndex = panels.findIndex((p) => p.id === panelId);
+    const nextIndex = currentIndex + delta;
+    if (currentIndex === -1 || nextIndex < 0 || nextIndex >= panels.length) {
+      return;
+    }
+    event.preventDefault();
+    reorderPanelByIndex(currentIndex, nextIndex, { restoreFocusHandle: true });
+  });
+}
+
 function populatePanelHeaderRight(
   headerRightEl,
   providerId,
-  geminiAccountIndex = currentGeminiAccountIndex
+  geminiAccountIndex = currentGeminiAccountIndex,
+  panelId = null
 ) {
   const children = [];
   if (isGoogleProvider(providerId)) {
@@ -734,6 +1106,35 @@ function populatePanelHeaderRight(
   } else if (isGeminiProvider(providerId)) {
     children.push(createGeminiAccountSelectElement(geminiAccountIndex));
   }
+
+  const muted = panelId ? isPanelMuted(panelId) : false;
+  const muteLabel = muted
+    ? getLocalizedText('panelUnmuteTitle', 'Unmute panel (include in Send All & Share)')
+    : getLocalizedText('panelMuteTitle', 'Mute panel (exclude from Send All & Share)');
+  const muteBtn = createIconButtonWithMarkup(
+    muted ? 'mute-panel-btn active' : 'mute-panel-btn',
+    muteLabel,
+    muted ? MUTE_MUTED_ICON_SVG : MUTE_ACTIVE_ICON_SVG
+  );
+  muteBtn.type = 'button';
+  muteBtn.setAttribute('aria-label', muteLabel);
+  muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  children.push(muteBtn);
+
+  const maximized = Boolean(panelId && maximizedPanelId === panelId);
+  const maximizeLabel = maximized
+    ? getLocalizedText('panelRestoreTitle', 'Restore panel (Esc)')
+    : getLocalizedText('panelMaximizeTitle', 'Maximize panel');
+  const maximizeBtn = createIconButtonWithMarkup(
+    maximized ? 'maximize-panel-btn active' : 'maximize-panel-btn',
+    maximizeLabel,
+    maximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG
+  );
+  maximizeBtn.type = 'button';
+  maximizeBtn.setAttribute('aria-label', maximizeLabel);
+  maximizeBtn.setAttribute('aria-pressed', maximized ? 'true' : 'false');
+  children.push(maximizeBtn);
+
   const descriptor = getProviderDescriptor(providerId);
   if (descriptor?.topLevelUrl !== null) {
     children.push(
@@ -931,6 +1332,20 @@ function bindPanelHeaderActions(panelId) {
     return;
   }
 
+  const muteBtn = panelEl.querySelector('.mute-panel-btn');
+  if (muteBtn) {
+    muteBtn.addEventListener('click', () => {
+      togglePanelMuted(panelId);
+    });
+  }
+
+  const maximizeBtn = panelEl.querySelector('.maximize-panel-btn');
+  if (maximizeBtn) {
+    maximizeBtn.addEventListener('click', () => {
+      toggleMaximizePanel(panelId);
+    });
+  }
+
   const openTopLevelBtn = panelEl.querySelector('.open-provider-top-level-btn');
   if (openTopLevelBtn) {
     openTopLevelBtn.addEventListener('click', () => {
@@ -1082,7 +1497,7 @@ function registerStorageChangeListener() {
       }
       const headerLeft = panelEl.querySelector('.panel-header-left');
       const headerIcon = headerLeft?.querySelector('img');
-      const headerName = headerLeft?.querySelector('span:not(.panel-origin-badge)');
+      const headerName = headerLeft?.querySelector('.panel-provider-name');
       if (headerIcon) {
         headerIcon.setAttribute('alt', provider.name);
       }
@@ -1761,7 +2176,8 @@ function collectCurrentState() {
       providerId: p.providerId,
       ...(isGeminiProvider(p.providerId)
         ? { geminiAccountIndex: getPanelGeminiAccountIndex(p) }
-        : {})
+        : {}),
+      ...(isPanelMuted(p.id) ? { muted: true } : {})
     })),
     googleProviderMode: currentGoogleProviderMode,
     geminiAccountIndex: currentGeminiAccountIndex,
@@ -1997,6 +2413,17 @@ async function restoreStateIfNeeded() {
           providerId: p.providerId,
           geminiAccountIndex: normalizeGeminiAccountIndex(p.geminiAccountIndex)
         }));
+        pendingRestoredMutedSlots = state.panels
+          .map((p, index) => (p?.muted === true
+            ? {
+              index,
+              providerId: p.providerId,
+              ...(isGeminiProvider(p.providerId) && normalizeGeminiAccountIndex(p.geminiAccountIndex) !== null
+                ? { accountIndex: normalizeGeminiAccountIndex(p.geminiAccountIndex) }
+                : {})
+            }
+            : null))
+          .filter(Boolean);
         const restoredSlots = state.panels.map((p) =>
           createPanelSlot(p.providerId, p.geminiAccountIndex)
         );
@@ -2087,12 +2514,32 @@ async function initializePanels() {
       });
     }
 
+    const restoredMutedSource = Array.isArray(pendingRestoredMutedSlots)
+      ? pendingRestoredMutedSlots
+      : await loadMutedSlotsFromSession();
+    pendingRestoredMutedSlots = null;
+    mutedPanelIds = matchRestoredMutedPanelIds(
+      panels,
+      restoredMutedSource,
+      getPanelGeminiAccountIndex
+    );
+    panels.forEach((panel) => {
+      if (mutedPanelIds.has(panel.id)) {
+        syncPanelMutedVisual(document.getElementById(panel.id), panel.id);
+      }
+    });
+    if (mutedPanelIds.size > 0) {
+      await persistMutedSlotsToSession();
+    }
+
     if (count > 0) {
       await saveProviderConfiguration();
     }
 
     // Update panel selectors in toolbar
     updatePanelSelectors();
+    updateActionButtons();
+    syncDragHandlesVisibility();
   } catch (error) {
     console.error('Error initializing panels:', error);
   }
@@ -2118,15 +2565,15 @@ function syncPanelCustomOriginBadge(panelEl, headerLeftEl, headerNameEl, provide
   const customOrigin = getCustomProviderOrigin(providerId);
   const existingBadge = headerLeftEl.querySelector('.panel-origin-badge');
 
+  headerNameEl.className = 'panel-provider-name';
+
   if (!customOrigin) {
     delete panelEl.dataset.customProvider;
-    headerNameEl.removeAttribute('class');
     existingBadge?.remove();
     return;
   }
 
   panelEl.dataset.customProvider = 'true';
-  headerNameEl.className = 'panel-provider-name';
 
   const badgeEl = existingBadge || document.createElement('span');
   badgeEl.className = 'panel-origin-badge';
@@ -2204,25 +2651,45 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 
   const panelGrid = document.getElementById('panel-grid');
 
+  // Restore maximized overlay when adding a panel interactively so the new panel is visible
+  if (saveConfig && maximizedPanelId) {
+    restoreMaximizedPanel();
+  }
+
   // Create panel element
   const panelEl = document.createElement('div');
   panelEl.className = 'panel-item';
   panelEl.id = panelId;
+  panelEl.dataset.muted = 'false';
 
   const headerEl = document.createElement('div');
   headerEl.className = 'panel-header';
 
   const headerLeftEl = document.createElement('div');
   headerLeftEl.className = 'panel-header-left';
+  const dragHandleLabel = getLocalizedText('panelDragHandleTitle', 'Drag to reorder panel');
+  const dragHandleBtn = createIconButtonWithMarkup(
+    'panel-drag-handle',
+    dragHandleLabel,
+    DRAG_HANDLE_ICON_SVG
+  );
+  dragHandleBtn.type = 'button';
+  dragHandleBtn.setAttribute('aria-label', dragHandleLabel);
+  dragHandleBtn.hidden = !supportsMoveBefore();
   const headerIconEl = createProviderIconImage(provider, 'provider-icon');
   const headerNameEl = document.createElement('span');
+  headerNameEl.className = 'panel-provider-name';
   headerNameEl.textContent = provider.name;
-  headerLeftEl.append(headerIconEl, headerNameEl);
+  const mutedBadgeEl = document.createElement('span');
+  mutedBadgeEl.className = 'panel-muted-badge';
+  mutedBadgeEl.hidden = true;
+  mutedBadgeEl.textContent = getLocalizedText('panelMutedBadge', 'Muted');
+  headerLeftEl.append(dragHandleBtn, headerIconEl, headerNameEl, mutedBadgeEl);
   syncPanelCustomOriginBadge(panelEl, headerLeftEl, headerNameEl, providerId);
 
   const headerRightEl = document.createElement('div');
   headerRightEl.className = 'panel-header-right';
-  populatePanelHeaderRight(headerRightEl, providerId, resolvedGeminiAccountIndex);
+  populatePanelHeaderRight(headerRightEl, providerId, resolvedGeminiAccountIndex, panelId);
 
   headerEl.append(headerLeftEl, headerRightEl);
 
@@ -2313,6 +2780,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
   panelFitObserver?.observe(iframe.parentElement);
   resetFillRetryState();
 
+  bindPanelDragHandle(dragHandleBtn, panelId);
   bindPanelHeaderActions(panelId);
 
   // Save provider configuration
@@ -2322,11 +2790,17 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 
   // Update panel selectors to show logo and name
   updatePanelSelectors();
+  syncDragHandlesVisibility();
 }
 
 function removePanel(panelId, { saveConfig = true } = {}) {
   const panelIndex = panels.findIndex(p => p.id === panelId);
   if (panelIndex === -1) return;
+
+  if (maximizedPanelId === panelId) {
+    restoreMaximizedPanel();
+  }
+  cancelActivePanelDrag();
 
   customApiHostBridge?.abortPanelStream(panelId);
   customSwRecoveryController?.notifyPanelRemoved(panelId);
@@ -2346,6 +2820,10 @@ function removePanel(panelId, { saveConfig = true } = {}) {
   // Remove from arrays and sets
   panels.splice(panelIndex, 1);
   loadingPanelIds.delete(panelId);
+  const wasMuted = mutedPanelIds.delete(panelId);
+  if (wasMuted || mutedPanelIds.size > 0) {
+    void persistMutedSlotsToSession();
+  }
   resetFillRetryState();
 
   // Auto-shrink layout if applicable
@@ -2354,6 +2832,9 @@ function removePanel(panelId, { saveConfig = true } = {}) {
     currentLayout = shrunkLayout;
     const panelGrid = document.getElementById('panel-grid');
     panelGrid.className = `layout-${shrunkLayout}`;
+    if (maximizedPanelId) {
+      panelGrid.classList.add('has-maximized-panel');
+    }
 
     // Update layout button states
     document.querySelectorAll('.layout-option').forEach(btn => {
@@ -2363,6 +2844,7 @@ function removePanel(panelId, { saveConfig = true } = {}) {
 
   // Update selectors
   updatePanelSelectors();
+  syncDragHandlesVisibility();
 
   // Save configuration
   if (saveConfig) {
@@ -2412,14 +2894,20 @@ async function switchPanelProvider(panelId, newProviderId) {
   // Update panel header
   const headerLeft = panelEl.querySelector('.panel-header-left');
   const headerIcon = headerLeft.querySelector('img');
-  const headerName = headerLeft.querySelector('span:not(.panel-origin-badge)');
+  const headerName = headerLeft.querySelector('.panel-provider-name');
   const headerRight = panelEl.querySelector('.panel-header-right');
   headerIcon.setAttribute('src', getThemeAwareProviderIcon(provider));
   headerIcon.dataset.providerId = provider.id;
   headerIcon.setAttribute('alt', provider.name);
   headerName.textContent = provider.name;
   syncPanelCustomOriginBadge(panelEl, headerLeft, headerName, newProviderId);
-  populatePanelHeaderRight(headerRight, newProviderId, nextGeminiAccountIndex);
+
+  // Replacing a panel's provider clears any temporary mute on that slot
+  if (mutedPanelIds.delete(panelId)) {
+    void persistMutedSlotsToSession();
+  }
+  populatePanelHeaderRight(headerRight, newProviderId, nextGeminiAccountIndex, panelId);
+  syncPanelMutedVisual(panelEl, panelId);
 
   // Update iframe
   const iframe = panelEl.querySelector('iframe');
@@ -2456,20 +2944,46 @@ function updatePanelSelectors() {
     const provider = getProviderById(panel.providerId);
     if (!provider) return;
 
+    const muted = isPanelMuted(panel.id);
     const selector = document.createElement('div');
-    selector.className = 'panel-selector';
+    selector.className = muted ? 'panel-selector is-muted' : 'panel-selector';
     selector.dataset.panelId = panel.id;
+    selector.dataset.muted = muted ? 'true' : 'false';
+
+    const toggleLabel = muted
+      ? getLocalizedText('panelUnmuteChipTitle', 'Unmute $1 (click to include in Send All & Share)', [provider.name])
+      : getLocalizedText('panelMuteChipTitle', 'Mute $1 (click to exclude from Send All & Share)', [provider.name]);
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'panel-selector-toggle';
+    toggleBtn.title = toggleLabel;
+    toggleBtn.setAttribute('aria-label', toggleLabel);
+    toggleBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
 
     const icon = createProviderIconImage(provider, 'provider-icon');
     const nameSpan = document.createElement('span');
+    nameSpan.className = 'panel-selector-name';
     nameSpan.textContent = provider.name;
+
+    toggleBtn.append(icon, nameSpan);
+    if (muted) {
+      const muteIconTemplate = document.createElement('template');
+      muteIconTemplate.innerHTML = CHIP_MUTED_ICON_SVG;
+      toggleBtn.appendChild(muteIconTemplate.content.firstElementChild);
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      togglePanelMuted(panel.id);
+    });
+
     const removeBtn = createIconButtonWithMarkup(
       'remove-panel',
       'Remove panel',
       '<span class="material-symbols-outlined">close</span>'
     );
+    removeBtn.type = 'button';
 
-    selector.append(icon, nameSpan, removeBtn);
+    selector.append(toggleBtn, removeBtn);
 
     // Remove button handler
     removeBtn.addEventListener('click', (e) => {
@@ -2572,7 +3086,7 @@ function updateActionButtons() {
 
   const hasFailures = failedFillPanelIds.size > 0;
   const readyCount = readyToSubmitPanelIds.size;
-  const totalPanels = panels.length;
+  const totalPanels = getActivePanels(panels).length;
   const hasPendingSubmit = readyCount > 0 && totalPanels > 0;
   const isPartialReady = hasPendingSubmit && readyCount < totalPanels;
 
@@ -2763,11 +3277,24 @@ export async function broadcastMessage(text, autoSubmit = true) {
   const { isFillAction, shouldAutoSubmit, waitForActionResult } = broadcastParams;
 
   try {
+    const activePanels = getActivePanels(panels);
+    if (panels.length > 0 && activePanels.length === 0) {
+      setSendStatus(
+        getLocalizedText('msgAllPanelsMutedStatus', 'All panels are muted'),
+        'send-status partial',
+        { durationMs: 3000 }
+      );
+      showToast(
+        getLocalizedText('msgAllPanelsMuted', 'All panels are muted. Unmute at least one panel to send.')
+      );
+      return;
+    }
+
     // When panels are already filled and waiting for explicit submission,
     // clicking Send All / pressing Enter submits ONLY those ready panels
     // instead of running another fill pass (even after a partial failure).
     if (autoSubmit && readyToSubmitPanelIds.size > 0) {
-      const submitTargets = getSubmitTargetPanels(panels, readyToSubmitPanelIds);
+      const submitTargets = getSubmitTargetPanels(panels, readyToSubmitPanelIds, mutedPanelIds);
       await triggerSendButtons({ targetPanels: submitTargets, fromPendingSubmit: true });
       return;
     }
@@ -2788,7 +3315,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     // focused, or the next Enter lands in one panel and sends only there.
     const fillActionRequestId = isFillAction ? createFillActionRequestId() : null;
     const requestId = restoreUnifiedInputFocusAfterSend(
-      shouldAutoSubmit ? getSendFocusTrackedPanelsWithFrames() : [],
+      shouldAutoSubmit ? getSendFocusTrackedPanelsWithFrames().filter(panel => !isPanelMuted(panel.id)) : [],
       fillActionRequestId || createSendFocusRequestId()
     );
     const payloadRevisionAtStart = fillPayloadRevision;
@@ -2799,8 +3326,8 @@ export async function broadcastMessage(text, autoSubmit = true) {
     setSendStatus(shouldAutoSubmit ? 'Sending...' : 'Filling...', 'send-status');
 
     const targetPanels = hasAttachments && failedFillPanelIds.size > 0
-      ? getFillTargetPanels(panels, failedFillPanelIds)
-      : panels;
+      ? getFillTargetPanels(panels, failedFillPanelIds, mutedPanelIds)
+      : activePanels;
     const preSkippedPanels = hasAttachments
       ? targetPanels.filter(panel => !supportsImageUpload(panel.providerId))
       : [];
@@ -2953,15 +3480,15 @@ export async function broadcastMessage(text, autoSubmit = true) {
       });
 
       // Retry Failed re-targets only failed panels; summarize and decide
-      // clearing from every panel's latest outcome for this payload revision.
+      // clearing from every active panel's latest outcome for this payload revision.
       fillOutcomeState = mergePanelFillOutcomes(fillOutcomeState, {
         revision: fillPayloadRevision,
-        panels,
+        panels: activePanels,
         results: normalizedResults
       });
       const mergedResults = [...fillOutcomeState.outcomes.values()];
-      const summary = summarizeFillResults(panels, mergedResults, previousFailedPanelIds);
-      const totalCount = panels.length;
+      const summary = summarizeFillResults(activePanels, mergedResults, previousFailedPanelIds);
+      const totalCount = activePanels.length;
       const { successfulCount, skippedCount, failedCount } = summary;
       const hasText = Boolean(text.trim());
 
@@ -3053,10 +3580,10 @@ export async function broadcastMessage(text, autoSubmit = true) {
       return;
     }
 
-    // Count results (panels only)
+    // Count results (active panels only)
     const panelSuccessful = normalizedResults.filter(result => result.ok).length;
     const totalSuccessful = panelSuccessful;
-    const totalCount = panels.length;
+    const totalCount = targetPanels.length;
     const failed = totalCount - totalSuccessful;
 
     // Update status
@@ -3216,10 +3743,11 @@ async function clearAllInputs() {
     submittedPanelIds
   );
 
+  const activePanels = getActivePanels(panels);
   const isPartialFillClear = failedFillPanelIds.size > 0 && readyToSubmitPanelIds.size > 0;
   const targetPanels = isPartialFillClear
-    ? panels.filter(panel => failedFillPanelIds.has(panel.id))
-    : panels;
+    ? activePanels.filter(panel => failedFillPanelIds.has(panel.id))
+    : activePanels;
 
   // Clear unified input
   document.getElementById('unified-input').value = '';
@@ -3473,7 +4001,7 @@ function getSnapshotTheme() {
 }
 
 function getSnapshotPanels() {
-  return panels.map(panel => ({
+  return getActivePanels(panels).map(panel => ({
     id: panel.id,
     name: getProviderById(panel.providerId)?.name || panel.providerId,
     iframe: panel.iframe,
@@ -3769,6 +4297,16 @@ function isSnapshotCancellation(error) {
  */
 async function captureSnapshot(mode, { refresh = false } = {}) {
   if (isCapturingSnapshot) return;
+  if (panels.length > 0 && getActivePanels(panels).length === 0) {
+    showToast(
+      getLocalizedText('msgAllPanelsMutedShare', 'All panels are muted. Unmute at least one panel to share a snapshot.')
+    );
+    return;
+  }
+  // Exit single-panel maximize before measuring/capturing so sibling panels are visible.
+  if (maximizedPanelId) {
+    restoreMaximizedPanel();
+  }
   isCapturingSnapshot = true;
   const controller = new AbortController();
   snapshotAbortController = controller;
@@ -3797,6 +4335,7 @@ async function captureSnapshot(mode, { refresh = false } = {}) {
       panels: getSnapshotPanels(),
       prompt: getSnapshotPrompt(),
       hideCursor,
+      compact: mutedPanelIds.size > 0,
       beforeGrab: (signal) => pointerGuard?.waitUntilStill(signal),
       signal: controller.signal,
       onProgress: updateSnapshotProgress
@@ -4169,8 +4708,15 @@ function createDocumentPreviewChip(doc) {
   return chip;
 }
 
-// Create new chat for all panels
+// Create new chat for all active (non-muted) panels
 async function newChatAllProviders() {
+  const activePanels = getActivePanels(panels);
+  if (panels.length > 0 && activePanels.length === 0) {
+    showToast(
+      getLocalizedText('msgAllPanelsMuted', 'All panels are muted. Unmute at least one panel to send.')
+    );
+    return;
+  }
   const newChatBtn = document.getElementById('new-chat-btn');
   resetFillRetryState();
 
@@ -4181,7 +4727,7 @@ async function newChatAllProviders() {
     startTemporaryChatActivationCycle();
   }
 
-  panels.forEach(panel => {
+  activePanels.forEach(panel => {
     startFreshChatForPanel(panel, { preferInPageNewChat: true });
   });
 
@@ -4238,6 +4784,13 @@ function scheduleTemporaryChatDeactivationRetry(panel, delay) {
 }
 
 async function temporaryChatAllProviders() {
+  const activePanels = getActivePanels(panels);
+  if (panels.length > 0 && activePanels.length === 0) {
+    showToast(
+      getLocalizedText('msgAllPanelsMuted', 'All panels are muted. Unmute at least one panel to send.')
+    );
+    return;
+  }
   resetFillRetryState();
   if (isTemporaryChatModeEnabled) {
     cancelTemporaryChatActivation({ restoreButton: false });
@@ -4245,7 +4798,7 @@ async function temporaryChatAllProviders() {
     setTemporaryChatModeEnabled(false);
     setTemporaryChatButtonDisabled(true);
 
-    panels.forEach(panel => {
+    activePanels.forEach(panel => {
       if (isPanelPendingCleanupBlocked(panel)) {
         return;
       }
@@ -4271,7 +4824,7 @@ async function temporaryChatAllProviders() {
   setTemporaryChatModeEnabled(true);
   startTemporaryChatActivationCycle();
 
-  panels.forEach(panel => {
+  activePanels.forEach(panel => {
     startFreshChatForPanel(panel);
   });
 
@@ -4285,10 +4838,20 @@ async function triggerSendButtons({ targetPanels = null, fromPendingSubmit = fal
   const sendBtn = document.getElementById('send-all-btn');
   const fillBtn = document.getElementById('fill-input-btn');
   const effectivePanels = Array.isArray(targetPanels)
-    ? targetPanels
-    : getSubmitTargetPanels(panels, readyToSubmitPanelIds);
+    ? getActivePanels(targetPanels)
+    : getSubmitTargetPanels(panels, readyToSubmitPanelIds, mutedPanelIds);
 
   if (effectivePanels.length === 0) {
+    if (panels.length > 0 && getActivePanels(panels).length === 0) {
+      setSendStatus(
+        getLocalizedText('msgAllPanelsMutedStatus', 'All panels are muted'),
+        'send-status partial',
+        { durationMs: 3000 }
+      );
+      showToast(
+        getLocalizedText('msgAllPanelsMuted', 'All panels are muted. Unmute at least one panel to send.')
+      );
+    }
     return;
   }
 
@@ -4418,6 +4981,10 @@ function updatePanelFit(panel) {
 // ===== Layout Management =====
 function setLayout(layout) {
   if (!LAYOUT_PANEL_COUNTS[layout]) return;
+
+  if (maximizedPanelId) {
+    restoreMaximizedPanel();
+  }
 
   currentLayout = layout;
 
@@ -4954,6 +5521,18 @@ function setupEventListeners() {
     if (e.target.id === 'prompt-editor-modal') {
       closePromptEditor();
     }
+  });
+
+  // Restore single-panel maximize overlay on Escape when no modal or dropdown menu is open
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
+    if (!maximizedPanelId || isAnyModalOrMenuOpen()) {
+      return;
+    }
+    event.preventDefault();
+    restoreMaximizedPanel();
   });
 }
 

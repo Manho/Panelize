@@ -372,32 +372,52 @@ export function createPanelActionResultWaiter({
 }
 
 /**
- * Returns only panels that still need an attachment fill retry.
+ * Filters out temporarily muted/excluded panels from a panel list.
+ *
+ * @param {Array<object>} panels - Current panel list.
+ * @param {Set<string> | null} [excludedPanelIds=null] - Muted/excluded panel IDs.
+ * @returns {Array<object>} Active (non-excluded) panels.
+ */
+export function getActiveTargetPanels(panels, excludedPanelIds = null) {
+  if (!Array.isArray(panels) || !excludedPanelIds || excludedPanelIds.size === 0) {
+    return panels || [];
+  }
+  return panels.filter(panel => !excludedPanelIds.has(panel.id));
+}
+
+/**
+ * Returns only panels that still need an attachment fill retry, skipping any
+ * temporarily muted/excluded panels.
  *
  * @param {Array<object>} panels - Current panel list.
  * @param {Set<string>} failedPanelIds - Failed panel IDs from the previous fill.
+ * @param {Set<string> | null} [excludedPanelIds=null] - Muted/excluded panel IDs.
  * @returns {Array<object>} Panels targeted by the next fill.
  */
-export function getFillTargetPanels(panels, failedPanelIds) {
+export function getFillTargetPanels(panels, failedPanelIds, excludedPanelIds = null) {
+  const activePanels = getActiveTargetPanels(panels, excludedPanelIds);
   if (!failedPanelIds || failedPanelIds.size === 0) {
-    return panels;
+    return activePanels;
   }
-  return panels.filter(panel => failedPanelIds.has(panel.id));
+  return activePanels.filter(panel => failedPanelIds.has(panel.id));
 }
 
 /**
  * Returns only panels that are ready to be submitted during a pending-submit
- * step, or all panels when no subset is tracked.
+ * step, or all active panels when no subset is tracked, skipping any muted
+ * panels.
  *
  * @param {Array<object>} panels - Current panel list.
  * @param {Set<string>} readyToSubmitPanelIds - Panel IDs that filled cleanly.
+ * @param {Set<string> | null} [excludedPanelIds=null] - Muted/excluded panel IDs.
  * @returns {Array<object>} Panels targeted by the submit action.
  */
-export function getSubmitTargetPanels(panels, readyToSubmitPanelIds) {
+export function getSubmitTargetPanels(panels, readyToSubmitPanelIds, excludedPanelIds = null) {
+  const activePanels = getActiveTargetPanels(panels, excludedPanelIds);
   if (!readyToSubmitPanelIds || readyToSubmitPanelIds.size === 0) {
-    return panels;
+    return activePanels;
   }
-  return panels.filter(panel => readyToSubmitPanelIds.has(panel.id));
+  return activePanels.filter(panel => readyToSubmitPanelIds.has(panel.id));
 }
 
 /**

@@ -223,4 +223,5 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
   new MutationObserver(applyLayout).observe(grid, { attributes: true, attributeFilter: ['class'] });
   new ResizeObserver(renderHandles).observe(grid);
   applyLayout();
+  return { refresh: renderHandles };
 }
