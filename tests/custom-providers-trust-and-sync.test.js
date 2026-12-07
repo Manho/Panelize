@@ -580,12 +580,12 @@ describe('custom providers: exact-origin trust, envelope, foreign-id preservatio
         expect(panelEls).toHaveLength(2);
       });
 
-      // Both restoreStateIfNeeded and initializePanels -> saveProviderConfiguration preserved leading & trailing foreign custom IDs!
-      expect(areas.sync.multiPanelProviders).toEqual([
-        'custom-aaaaaaaaaa',
-        'chatgpt',
-        'custom-1111111111',
-        'custom-bbbbbbbbbb',
+      // Both restoreStateIfNeeded and initializePanels -> saveProviderConfiguration preserved leading & trailing foreign custom slots in multiPanelSlots!
+      expect(areas.sync.multiPanelSlots).toEqual([
+        { providerId: 'custom-aaaaaaaaaa' },
+        { providerId: 'chatgpt' },
+        { providerId: 'custom-1111111111' },
+        { providerId: 'custom-bbbbbbbbbb' },
       ]);
 
       // Verify custom panel iframe loaded http://localhost:3000/

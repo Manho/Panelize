@@ -268,19 +268,78 @@ describe('fill retry state & stale ID cleanup', () => {
   });
 
   it('clears the payload only after every failed panel succeeds on retry', () => {
-    const previousFailures = new Set(['panel-deepseek', 'panel-kimi']);
-    const partialRetry = summarizeFillResults(panels, [
-      { ok: true, panelId: 'panel-deepseek' },
-      { ok: false, panelId: 'panel-kimi', reason: 'unsupported' },
-    ], previousFailures);
+    const round1 = mergePanelFillOutcomes(null, {
+      revision: 1,
+      panels,
+      results: [
+        { ok: true, panelId: 'panel-grok' },
+        { ok: false, panelId: 'panel-deepseek', reason: 'preview-timeout' },
+        { ok: false, panelId: 'panel-kimi', reason: 'unsupported' },
+      ],
+    });
+    const round2 = mergePanelFillOutcomes(round1, {
+      revision: 1,
+      panels,
+      results: [
+        { ok: true, panelId: 'panel-deepseek' },
+        { ok: false, panelId: 'panel-kimi', reason: 'unsupported' },
+      ],
+    });
+    const partialRetry = summarizeFillResults(
+      panels,
+      [...round2.outcomes.values()],
+      new Set(['panel-deepseek', 'panel-kimi'])
+    );
     expect(shouldClearFillPayload(partialRetry)).toBe(false);
     expect([...partialRetry.failedPanelIds]).toEqual(['panel-kimi']);
 
-    const completedRetry = summarizeFillResults(panels, [
-      { ok: true, panelId: 'panel-kimi' },
-    ], partialRetry.failedPanelIds);
+    const round3 = mergePanelFillOutcomes(round2, {
+      revision: 1,
+      panels,
+      results: [{ ok: true, panelId: 'panel-kimi' }],
+    });
+    const completedRetry = summarizeFillResults(
+      panels,
+      [...round3.outcomes.values()],
+      partialRetry.failedPanelIds
+    );
     expect(completedRetry.successfulCount).toBe(3);
     expect(shouldClearFillPayload(completedRetry)).toBe(true);
+  });
+
+  it('never counts panels without an explicit ok outcome as succeeded or allSucceeded (P2-R1 / P2-3)', () => {
+    const summary = summarizeFillResults(
+      [{ id: 'panel-a' }, { id: 'panel-b' }],
+      [{ ok: true, panelId: 'panel-b' }],
+      new Set(['panel-b'])
+    );
+    expect([...summary.succeededPanelIds]).toEqual(['panel-b']);
+    expect(summary.successfulCount).toBe(1);
+    expect(summary.failedCount).toBe(0);
+    expect(summary.allSucceeded).toBe(false);
+    expect(shouldClearFillPayload(summary, { hasText: true })).toBe(false);
+
+    // 3 active panels with only 2 resolved outcomes -> allSucceeded must be false
+    const incomplete3 = summarizeFillResults(
+      [{ id: 'panel-a' }, { id: 'panel-b' }, { id: 'panel-c' }],
+      [{ ok: true, panelId: 'panel-a' }, { ok: true, panelId: 'panel-b' }]
+    );
+    expect(incomplete3.successfulCount).toBe(2);
+    expect(incomplete3.failedCount).toBe(0);
+    expect(incomplete3.allSucceeded).toBe(false);
+    expect(shouldClearFillPayload(incomplete3, { hasText: true })).toBe(false);
+
+    // Once all 3 panels have ok/skipped outcomes -> allSucceeded is true
+    const complete3 = summarizeFillResults(
+      [{ id: 'panel-a' }, { id: 'panel-b' }, { id: 'panel-c' }],
+      [
+        { ok: true, panelId: 'panel-a' },
+        { ok: true, panelId: 'panel-b' },
+        { ok: true, skipped: true, panelId: 'panel-c', reason: 'unsupported' },
+      ]
+    );
+    expect(complete3.allSucceeded).toBe(true);
+    expect(shouldClearFillPayload(complete3, { hasText: true })).toBe(true);
   });
 
   it('resets retry targeting when no failed IDs remain', () => {
@@ -497,10 +556,12 @@ describe('mergePanelFillOutcomes', () => {
     expect(summary).toMatchObject({ successfulCount: 0, skippedCount: 2, failedCount: 0, allSkipped: true });
     expect(shouldClearFillPayload(summary, { hasText: false })).toBe(false);
 
-    // Summarizing only the retried panel was the bug: it reported 1/2 filled and cleared.
+    // Without merged outcomes, panel 'a' has no explicit ok outcome so it is
+    // not counted as succeeded either; merged outcomes preserve its skipped state.
     const retryOnly = summarizeFillResults(panels, [skippedB], new Set(['b']));
-    expect(retryOnly.successfulCount).toBe(1);
-    expect(shouldClearFillPayload(retryOnly, { hasText: false })).toBe(true);
+    expect(retryOnly.successfulCount).toBe(0);
+    expect(retryOnly.allSkipped).toBe(true);
+    expect(shouldClearFillPayload(retryOnly, { hasText: false })).toBe(false);
   });
 
   it('discards retained outcomes when the payload revision or the panel set changes', () => {

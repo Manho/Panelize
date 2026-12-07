@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "下書きと失敗パネルをクリアしました（入力済みパネルは保持）"
+  },
+  "panelMuteTitle": {
+    "message": "パネルをミュート（一括送信・共有から除外）"
+  },
+  "panelUnmuteTitle": {
+    "message": "ミュート解除（一括送信・共有に含める）"
+  },
+  "panelMuteChipTitle": {
+    "message": "$1をミュート（クリックで一括送信・共有から除外）"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "$1のミュートを解除（クリックで一括送信・共有に含める）"
+  },
+  "panelMutedBadge": {
+    "message": "ミュート中"
+  },
+  "panelMaximizeTitle": {
+    "message": "パネルを最大化"
+  },
+  "panelRestoreTitle": {
+    "message": "パネルを元に戻す"
+  },
+  "panelDragHandleTitle": {
+    "message": "ドラッグしてパネルを並べ替え"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "すべてのパネルがミュート中です"
+  },
+  "msgAllPanelsMuted": {
+    "message": "すべてのパネルがミュート中です。送信するには1つ以上のパネルのミュートを解除してください。"
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "すべてのパネルがミュート中です。スナップショットを共有するには1つ以上のミュートを解除してください。"
   }
 }

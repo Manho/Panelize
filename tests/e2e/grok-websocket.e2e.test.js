@@ -393,7 +393,7 @@ test('adding Grok twice at once never exceeds the panel limit', async () => {
 
     await expect(page.locator('#panel-grid iframe')).toHaveCount(MAX_PANELS);
     await expect.poll(() => extension.serviceWorker.evaluate(async () => (
-      (await chrome.storage.sync.get('multiPanelProviders')).multiPanelProviders.length
+      (await chrome.storage.sync.get('multiPanelSlots')).multiPanelSlots.length
     ))).toBe(MAX_PANELS);
     await page.waitForTimeout(500);
     await expect(page.locator('#panel-grid iframe')).toHaveCount(MAX_PANELS);

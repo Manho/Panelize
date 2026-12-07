@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Borrador y paneles fallidos limpiados; se conservaron los completados"
+  },
+  "panelMuteTitle": {
+    "message": "Silenciar panel (excluir de Enviar a todos y Compartir)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Activar panel (incluir en Enviar a todos y Compartir)"
+  },
+  "panelMuteChipTitle": {
+    "message": "Silenciar $1 (clic para excluir)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "Activar $1 (clic para incluir)"
+  },
+  "panelMutedBadge": {
+    "message": "Silenciado"
+  },
+  "panelMaximizeTitle": {
+    "message": "Maximizar panel"
+  },
+  "panelRestoreTitle": {
+    "message": "Restaurar panel"
+  },
+  "panelDragHandleTitle": {
+    "message": "Arrastra para reordenar el panel"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "Todos los paneles están silenciados"
+  },
+  "msgAllPanelsMuted": {
+    "message": "Todos los paneles están silenciados. Activa al menos uno para enviar."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "Todos los paneles están silenciados. Activa al menos uno para compartir una captura."
   }
 }

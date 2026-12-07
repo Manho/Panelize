@@ -11,6 +11,7 @@ import {
 import { renderChatgptFixture } from './fixtures/chatgpt-fixture.js';
 import {
   CWS_EXTENSION_ID,
+  EDGE_EXTENSION_ID,
   RATING_PROMPT_REVIEW_URL,
   RATING_PROMPT_STORAGE_KEY,
 } from '../../modules/rating-prompt.js';
@@ -35,7 +36,7 @@ function deriveExtensionIdFromSpki(spkiDer) {
   return id;
 }
 
-async function createCwsMatchedExtensionCopy() {
+async function createStoreMatchedExtensionCopy(store = 'cws') {
   const { publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
   const extensionId = deriveExtensionIdFromSpki(spkiDer);
@@ -44,15 +45,21 @@ async function createCwsMatchedExtensionCopy() {
   });
   const ratingModulePath = path.join(patched.extensionPath, 'modules/rating-prompt.js');
   const source = await readFile(ratingModulePath, 'utf8');
-  await writeFile(
-    ratingModulePath,
-    source.replace(
-      `export const CWS_EXTENSION_ID = '${CWS_EXTENSION_ID}';`,
-      `export const CWS_EXTENSION_ID = '${extensionId}';`
-    ),
-    'utf8'
-  );
+  const updatedSource = store === 'edge'
+    ? source.replace(
+        `export const EDGE_EXTENSION_ID = '${EDGE_EXTENSION_ID}';`,
+        `export const EDGE_EXTENSION_ID = '${extensionId}';`
+      )
+    : source.replace(
+        `export const CWS_EXTENSION_ID = '${CWS_EXTENSION_ID}';`,
+        `export const CWS_EXTENSION_ID = '${extensionId}';`
+      );
+  await writeFile(ratingModulePath, updatedSource, 'utf8');
   return { ...patched, expectedExtensionId: extensionId };
+}
+
+function createCwsMatchedExtensionCopy() {
+  return createStoreMatchedExtensionCopy('cws');
 }
 
 async function openWithRatingState(extension, state, { composer = 'current' } = {}) {
@@ -166,6 +173,31 @@ test('"Rate" opens the store reviews page and never shows the banner again', asy
     // A new target reports an empty URL until its navigation starts.
     await expect.poll(async () => (await getTabUrls(page)).filter(url => !tabsBefore.includes(url)))
       .toEqual([RATING_PROMPT_REVIEW_URL]);
+
+    await expect(banner).toBeHidden();
+    await expect.poll(async () => (await readRatingState(extension))?.dismissed).toBe(true);
+  } finally {
+    await extension.close();
+    await patched.cleanup();
+  }
+});
+
+test('"Rate" opens the Microsoft Edge Add-ons detail page when running under the Edge store extension ID', async () => {
+  const patched = await createStoreMatchedExtensionCopy('edge');
+  const extension = await launchExtension({
+    extensionPath: patched.extensionPath,
+    viewport: { width: 1280, height: 800 },
+  });
+  try {
+    expect(extension.extensionId).toBe(patched.expectedExtensionId);
+    const page = await openWithRatingState(extension, { sendCount: 20, nextPromptAt: 20, dismissed: false });
+    const banner = page.locator('#rating-banner');
+    await expect(banner).toBeVisible();
+
+    const tabsBefore = await getTabUrls(page);
+    await page.locator('#rating-rate-btn').click();
+    await expect.poll(async () => (await getTabUrls(page)).filter(url => !tabsBefore.includes(url)))
+      .toEqual([`https://microsoftedge.microsoft.com/addons/detail/panelize/${patched.expectedExtensionId}`]);
 
     await expect(banner).toBeHidden();
     await expect.poll(async () => (await readRatingState(extension))?.dismissed).toBe(true);

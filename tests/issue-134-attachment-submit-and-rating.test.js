@@ -533,4 +533,66 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
     expect(sendBtn.querySelector('.btn-text').textContent).toBe('Send All');
     expect(hintEl.hidden).toBe(true);
   });
+
+  it('does not resurrect a reloaded panel into readyToSubmitPanelIds when Retry Failed succeeds for another panel (P2-R1)', async () => {
+    const { mod, handleByProvider } = await bootMultiPanel(['deepseek', 'kimi']);
+    const { deepseek, kimi } = handleByProvider;
+    let kimiFillOk = false;
+
+    wirePanelResponder(deepseek, {
+      getFillOutcome: () => ({ ok: true }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+    wirePanelResponder(kimi, {
+      getFillOutcome: () => ({ ok: kimiFillOk, reason: 'preview-timeout' }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+
+    await attachSampleImage('p2-r1.png');
+    const input = document.getElementById('unified-input');
+    input.value = 'Check reload plus retry failed';
+
+    // Step 1: DeepSeek succeeds (ready), Kimi fails (failed)
+    await mod.broadcastMessage(input.value, true);
+
+    const sendBtn = document.getElementById('send-all-btn');
+    const fillBtn = document.getElementById('fill-input-btn');
+    expect(sendBtn.dataset.pendingSubmit).toBe('true');
+    expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit (1/2)');
+    expect(fillBtn.dataset.retryFailed).toBe('true');
+
+    // Step 2: Reload DeepSeek -> drops DeepSeek from readyToSubmitPanelIds & fillOutcomeState
+    deepseek.panelEl.querySelector('.refresh-panel-btn').click();
+    await vi.waitFor(() => {
+      expect(sendBtn.dataset.pendingSubmit).toBe('false');
+    });
+    expect(fillBtn.dataset.retryFailed).toBe('true');
+
+    // Step 3: Kimi recovers and user clicks Retry Failed -> ONLY Kimi should be ready to submit
+    kimiFillOk = true;
+    deepseek.fakeWindow.postMessage.mockClear();
+    kimi.fakeWindow.postMessage.mockClear();
+    await mod.broadcastMessage(input.value, false);
+
+    expect(deepseek.fakeWindow.postMessage).not.toHaveBeenCalled();
+    expect(sendBtn.dataset.pendingSubmit).toBe('true');
+    expect(sendBtn.dataset.readyCount).toBe('1');
+    expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit (1/2)');
+    // P2-3: Reloaded panel has no outcome, so status must show clean partial fill
+    // without wiping draft/attachments and with retry state cleared.
+    expect(document.getElementById('send-status').textContent).toBe('Filled 1/2');
+    expect(fillBtn.dataset.retryFailed).toBe('false');
+    expect(input.value).toBe('Check reload plus retry failed');
+    expect(document.querySelectorAll('.image-preview-item')).toHaveLength(1);
+
+    // Step 4: Clicking Submit must send TRIGGER_SEND ONLY to Kimi, never to reloaded DeepSeek
+    deepseek.fakeWindow.postMessage.mockClear();
+    kimi.fakeWindow.postMessage.mockClear();
+    await mod.broadcastMessage('', true);
+
+    expect(deepseek.fakeWindow.postMessage).not.toHaveBeenCalled();
+    expect(kimi.fakeWindow.postMessage).toHaveBeenCalled();
+    expect(kimi.fakeWindow.postMessage.mock.calls.every(([m]) => m.type === 'TRIGGER_SEND')).toBe(true);
+    expect(document.getElementById('send-status').textContent).toBe('Sent to 1 AI');
+  });
 });

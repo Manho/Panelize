@@ -1251,5 +1251,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Brouillon et panneaux en échec effacés ; panneaux remplis conservés"
+  },
+  "panelMuteTitle": {
+    "message": "Mettre le panneau en sourdine (exclure de Tout envoyer et Partager)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Réactiver le panneau (inclure dans Tout envoyer et Partager)"
+  },
+  "panelMuteChipTitle": {
+    "message": "Mettre $1 en sourdine (cliquer pour exclure)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "Réactiver $1 (cliquer pour inclure)"
+  },
+  "panelMutedBadge": {
+    "message": "En sourdine"
+  },
+  "panelMaximizeTitle": {
+    "message": "Agrandir le panneau"
+  },
+  "panelRestoreTitle": {
+    "message": "Restaurer le panneau"
+  },
+  "panelDragHandleTitle": {
+    "message": "Glisser pour réorganiser le panneau"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "Tous les panneaux sont en sourdine"
+  },
+  "msgAllPanelsMuted": {
+    "message": "Tous les panneaux sont en sourdine. Réactivez au moins un panneau pour envoyer."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "Tous les panneaux sont en sourdine. Réactivez au moins un panneau pour partager une capture."
   }
 }

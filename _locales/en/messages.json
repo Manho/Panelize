@@ -1266,5 +1266,38 @@
   },
   "msgClearedDraftAndFailedPanels": {
     "message": "Cleared draft and failed panels; filled panels kept"
+  },
+  "panelMuteTitle": {
+    "message": "Mute panel (exclude from Send All & Share)"
+  },
+  "panelUnmuteTitle": {
+    "message": "Unmute panel (include in Send All & Share)"
+  },
+  "panelMuteChipTitle": {
+    "message": "Mute $1 (click to exclude from Send All & Share)"
+  },
+  "panelUnmuteChipTitle": {
+    "message": "Unmute $1 (click to include in Send All & Share)"
+  },
+  "panelMutedBadge": {
+    "message": "Muted"
+  },
+  "panelMaximizeTitle": {
+    "message": "Maximize panel"
+  },
+  "panelRestoreTitle": {
+    "message": "Restore panel"
+  },
+  "panelDragHandleTitle": {
+    "message": "Drag to reorder panel"
+  },
+  "msgAllPanelsMutedStatus": {
+    "message": "All panels are muted"
+  },
+  "msgAllPanelsMuted": {
+    "message": "All panels are muted. Unmute at least one panel to send."
+  },
+  "msgAllPanelsMutedShare": {
+    "message": "All panels are muted. Unmute at least one panel to share a snapshot."
   }
 }

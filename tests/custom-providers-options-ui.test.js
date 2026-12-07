@@ -549,6 +549,12 @@ describe('B3.2 custom web providers in Options', () => {
           'custom-1111111111',
           'custom-2222222222',
         ],
+        multiPanelSlots: [
+          { providerId: 'custom-ffffffff99' },
+          { providerId: 'chatgpt' },
+          { providerId: 'custom-1111111111' },
+          { providerId: 'custom-2222222222' },
+        ],
         multiPanelProviders: ['chatgpt', 'custom-1111111111', 'custom-2222222222'],
       },
       grantedOrigins: ['http://localhost:3000/*', 'https://shared-host.example.com/*'],
@@ -603,6 +609,11 @@ describe('B3.2 custom web providers in Options', () => {
       'chatgpt',
       'custom-2222222222',
     ]);
+    expect(areas.sync.multiPanelSlots).toEqual([
+      { providerId: 'custom-ffffffff99' },
+      { providerId: 'chatgpt' },
+      { providerId: 'custom-2222222222' },
+    ]);
     expect(areas.sync.multiPanelProviders).toEqual(['chatgpt', 'custom-2222222222']);
 
     // Register another provider entry sharing https://shared-host.example.com/* in the live registry:
@@ -647,6 +658,10 @@ describe('B3.2 custom web providers in Options', () => {
       expect(areas.local[CUSTOM_PROVIDERS_STORAGE_KEY]).toEqual([]);
       expect(areas.sync.enabledProviders).toEqual(['chatgpt', 'custom-ffffffff99']);
       expect(areas.sync.providerOrder).toEqual(['custom-ffffffff99', 'chatgpt']);
+      expect(areas.sync.multiPanelSlots).toEqual([
+        { providerId: 'custom-ffffffff99' },
+        { providerId: 'chatgpt' },
+      ]);
       expect(areas.sync.multiPanelProviders).toEqual(['chatgpt']);
       expect(chrome.permissions.remove).not.toHaveBeenCalled();
     } finally {
@@ -795,12 +810,17 @@ describe('B3.2 custom web providers in Options', () => {
     await resetSettings();
     expect(areas.local[CUSTOM_PROVIDERS_STORAGE_KEY]).toEqual([customRecord]);
 
-    // 2) importSettings preserves custom IDs in enabledProviders and providerOrder,
-    //    while skipping customProviders definitions and keys that export does not produce
+    // 2) importSettings preserves custom IDs in enabledProviders, providerOrder, and multiPanelSlots,
+    //    while skipping customProviders definitions and retired multiPanelProviders
     const importResult = await importSettings({
       theme: 'dark',
       enabledProviders: ['chatgpt', 'custom-0123456789', 'custom-aaaaaaaaaa'],
       providerOrder: ['custom-aaaaaaaaaa', 'chatgpt', 'custom-0123456789'],
+      multiPanelSlots: [
+        { providerId: 'custom-0123456789' },
+        { providerId: 'chatgpt' },
+        { providerId: 'gemini', accountIndex: 2 },
+      ],
       multiPanelProviders: ['custom-0123456789', 'chatgpt'],
       customProviders: [{ id: 'custom-bbbbbbbbbb' }],
     });
@@ -816,6 +836,11 @@ describe('B3.2 custom web providers in Options', () => {
       'custom-aaaaaaaaaa',
       'chatgpt',
       'custom-0123456789',
+    ]);
+    expect(areas.sync.multiPanelSlots).toEqual([
+      { providerId: 'custom-0123456789' },
+      { providerId: 'chatgpt' },
+      { providerId: 'gemini', accountIndex: 2 },
     ]);
     expect(importResult.skipped).toContain('multiPanelProviders');
     expect(areas.sync.multiPanelProviders).toBeUndefined();

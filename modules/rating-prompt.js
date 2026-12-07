@@ -12,8 +12,8 @@ export const RATING_PROMPT_LATER_INTERVAL = 50;
 
 export const CWS_EXTENSION_ID = 'iokalaafkmjffolodkkgbbccmofbglii';
 
-/** Placeholder until Panelize's Microsoft Edge Add-ons extension ID is issued. */
-export const EDGE_EXTENSION_ID = null;
+/** Official Microsoft Edge Add-ons extension ID for Panelize. */
+export const EDGE_EXTENSION_ID = 'ngmejfmhbijfhhbaomijdhnanglepeak';
 
 export const RATING_PROMPT_REVIEW_URL =
   'https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii/reviews';

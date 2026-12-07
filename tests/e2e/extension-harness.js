@@ -196,13 +196,18 @@ export async function getTabUrls(page) {
  *   panel menu; defaults to the open panels.
  * @returns {Promise<import('@playwright/test').Page>}
  */
-export async function openMultiPanel(extension, { providers, layout = '1x1', enabledProviders = providers }) {
+export async function openMultiPanel(
+  extension,
+  { providers, layout = '1x1', enabledProviders = providers, slots }
+) {
   await extension.serviceWorker.evaluate(async (settings) => {
     await chrome.storage.sync.set(settings);
   }, {
     enabledProviders,
     providerOrder: enabledProviders,
-    multiPanelProviders: providers,
+    multiPanelSlots: slots !== undefined
+      ? slots
+      : providers.map((providerId) => ({ providerId })),
     multiPanelLayout: layout,
   });
 

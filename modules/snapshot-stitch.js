@@ -221,25 +221,40 @@ export function layoutStitchedGrid({
   gridLeft,
   gridWidth,
   gap = STITCH_GRID_GAP,
-  padding = STITCH_GRID_PADDING
+  padding = STITCH_GRID_PADDING,
+  compact = false
 }) {
   let y = padding;
+  let maxRowRight = 0;
   const placed = rows.map((row, rowIndex) => {
     const height = Math.max(...row.map((cell) => cell.height));
     const rowY = y + (rowIndex > 0 ? gap : 0);
     y = rowY + height;
+    let cursorX = padding;
+    const cells = row.map((cell) => {
+      const width = Math.round(cell.rect.width);
+      const x = compact ? cursorX : Math.round(cell.rect.left - gridLeft);
+      if (compact) {
+        cursorX += width + gap;
+      }
+      maxRowRight = Math.max(maxRowRight, x + width);
+      return {
+        x,
+        y: rowY,
+        width,
+        height
+      };
+    });
     return {
       y: rowY,
       height,
-      cells: row.map((cell) => ({
-        x: Math.round(cell.rect.left - gridLeft),
-        y: rowY,
-        width: Math.round(cell.rect.width),
-        height
-      }))
+      cells
     };
   });
-  return { width: Math.round(gridWidth), height: y + padding, rows: placed };
+  const totalWidth = compact
+    ? Math.max(padding * 2, maxRowRight + padding)
+    : Math.round(gridWidth);
+  return { width: totalWidth, height: y + padding, rows: placed };
 }
 
 /**
