@@ -1125,6 +1125,13 @@ body {
   .panel-item[data-custom-provider="true"] .panel-header-left .panel-origin-badge {
     display: inline-block;
   }
+
+  /* Keep custom-provider origin badge wide enough below 300px to preserve anti-spoofing tail/port visibility. */
+  .panel-item[data-custom-provider="true"] .panel-header-left .panel-drag-handle,
+  .panel-item[data-custom-provider="true"] .panel-header-right .mute-panel-btn,
+  .panel-item[data-custom-provider="true"] .panel-header-right .maximize-panel-btn {
+    display: none;
+  }
 }
 
 @container (max-width: 180px) {
@@ -1133,6 +1140,9 @@ body {
   }
 
   .panel-header-left,
+  .panel-header-left .panel-drag-handle,
+  .panel-header-right .mute-panel-btn,
+  .panel-header-right .maximize-panel-btn,
   .panel-header-right .refresh-panel-btn,
   .panel-header-right .switch-provider-btn {
     display: none;

@@ -296,9 +296,9 @@ test.describe('B3 custom web provider Options flow, origin badge, and ungranted 
       await expect(
         mpPage.locator('#panel-grid .panel-item[data-custom-provider="true"]')
       ).toHaveCount(0);
-      await expect(mpPage.locator('#panel-grid .panel-item .panel-header-left span')).toHaveText(
-        'ChatGPT'
-      );
+      await expect(
+        mpPage.locator('#panel-grid .panel-item .panel-header-left .panel-provider-name')
+      ).toHaveText('ChatGPT');
 
       // Service worker check: neither dynamic frame rule nor content script is registered for the ungranted custom provider
       extension.serviceWorker =

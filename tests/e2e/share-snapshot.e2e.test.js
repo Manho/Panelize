@@ -977,8 +977,9 @@ async function expectPreviewColumns(page, preview, blocksByColumn, paddingX) {
       { x: frameX + scale, y: preview.height / 2 },
       { x: frameX + contentWidth - 2 * scale, y: preview.height / 2 },
     ]);
-    expectColorNear(left, [224, 224, 224]);
-    expectColorNear(right, [224, 224, 224]);
+    // #panel-grid background uses the Studio --paper-2 (#eeebe5) token in light theme.
+    expectColorNear(left, [238, 235, 229]);
+    expectColorNear(right, [238, 235, 229]);
   }
 }
 
