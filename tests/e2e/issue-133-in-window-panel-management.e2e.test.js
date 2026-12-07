@@ -162,7 +162,11 @@ test.describe('Issue #133 In-Window Panel Management & Storage SSOT E2E', () => 
         await expect.poll(() => page.frames().find((f) => f.url().startsWith(origin))).toBeTruthy();
         const frame = page.frames().find((f) => f.url().startsWith(origin));
         await expect(frame.locator('#draft')).toBeVisible();
-        await frame.locator('#draft').fill(`draft-for-${origin}`);
+        await frame.locator('#draft').evaluate((el, value) => {
+          el.value = value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }, `draft-for-${origin}`);
+        await expect(frame.locator('#draft')).toHaveValue(`draft-for-${origin}`);
         await frame.evaluate(() => window.incrementCounter());
         const token = await frame.evaluate(() => window.__liveInstanceToken);
         frames.push({ origin, frame, token });
