@@ -1,5 +1,6 @@
 import { DEFAULT_GEMINI_ACCOUNT_INDEX } from './gemini-account.js';
 import { DEFAULT_GOOGLE_PROVIDER_MODE } from './google-mode.js';
+import { normalizeMultiPanelSlots } from './panel-slots.js';
 import { DEFAULT_PROVIDER_IDS } from './provider-defaults.js';
 
 const DEFAULT_SETTINGS = {
@@ -7,6 +8,7 @@ const DEFAULT_SETTINGS = {
   googleProviderMode: DEFAULT_GOOGLE_PROVIDER_MODE,
   geminiAccountIndex: DEFAULT_GEMINI_ACCOUNT_INDEX,
   providerOrder: null,
+  multiPanelSlots: null,
   defaultProvider: 'chatgpt',
   lastSelectedProvider: 'chatgpt',
   rememberLastProvider: true,  // When true, Panelize opens last selected provider; when false, always opens default provider
@@ -156,7 +158,21 @@ export async function importSettings(settings) {
 
   for (const [key, value] of Object.entries(settings)) {
     if (validKeys.includes(key)) {
-      imported[key] = value;
+      if (key === 'multiPanelSlots') {
+        if (value === null) {
+          imported[key] = null;
+        } else {
+          const normalized = normalizeMultiPanelSlots(value);
+          if (normalized !== null) {
+            imported[key] = normalized;
+          } else {
+            skipped.push(key);
+            errors[key] = 'Invalid multiPanelSlots value';
+          }
+        }
+      } else {
+        imported[key] = value;
+      }
     } else {
       skipped.push(key);
       errors[key] = 'Setting key not recognized';

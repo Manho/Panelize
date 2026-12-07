@@ -39,6 +39,7 @@ import {
   normalizeProviderOrder,
   preserveForeignCustomIds
 } from '../modules/provider-order.js';
+import { syncSlotsWithSettingsChange } from '../modules/panel-slots.js';
 import {
   OPTIONAL_PROVIDER_ACCESS_SYNC_ACTION,
   hasOptionalProviderCompanionCookiePermission,
@@ -2507,16 +2508,27 @@ export async function deleteCustomProviderEntry(providerId) {
   const syncState = await chrome.storage.sync.get({
     enabledProviders: DEFAULT_ENABLED_PROVIDERS,
     providerOrder: null,
+    multiPanelSlots: null,
     multiPanelProviders: null
   });
   const currentEnabled = Array.isArray(syncState?.enabledProviders)
     ? syncState.enabledProviders
     : DEFAULT_ENABLED_PROVIDERS;
+  const nextEnabled = currentEnabled.filter((id) => id !== providerId);
   const syncUpdates = {
-    enabledProviders: currentEnabled.filter((id) => id !== providerId)
+    enabledProviders: nextEnabled
   };
   if (Array.isArray(syncState?.providerOrder)) {
     syncUpdates.providerOrder = syncState.providerOrder.filter((id) => id !== providerId);
+  }
+  if (Array.isArray(syncState?.multiPanelSlots)) {
+    syncUpdates.multiPanelSlots = syncSlotsWithSettingsChange({
+      currentSlots: syncState.multiPanelSlots,
+      enabledProviders: nextEnabled,
+      providerOrder: syncUpdates.providerOrder ?? syncState.providerOrder,
+      removedProviderIds: [providerId],
+      isKnownId: hasProviderDescriptor
+    });
   }
   if (Array.isArray(syncState?.multiPanelProviders)) {
     syncUpdates.multiPanelProviders = syncState.multiPanelProviders.filter((id) => id !== providerId);
@@ -3499,10 +3511,12 @@ function setupStorageChangeListener() {
       return;
     }
 
-    if (changes.googleProviderMode) {
-      renderProviderList().catch((error) => {
-        console.error('Error syncing Google mode control:', error);
-      });
+    if (changes.googleProviderMode || changes.providerOrder || changes.enabledProviders) {
+      if (!document.querySelector('.provider-item.dragging')) {
+        renderProviderList().catch((error) => {
+          console.error('Error syncing provider list:', error);
+        });
+      }
     }
   };
   chrome.storage.onChanged.addListener(boundStorageChangeListener);
@@ -3587,6 +3601,15 @@ export async function saveProviderOrder(container) {
   await saveSetting('providerOrder', newOrder);
   // Also update enabledProviders to match the new order among enabled items
   await saveSetting('enabledProviders', newEnabledOrder);
+  if (Array.isArray(settings.multiPanelSlots)) {
+    const nextSlots = syncSlotsWithSettingsChange({
+      currentSlots: settings.multiPanelSlots,
+      enabledProviders: newEnabledOrder,
+      providerOrder: newOrder,
+      isKnownId: hasProviderDescriptor
+    });
+    await saveSetting('multiPanelSlots', nextSlots);
+  }
   showStatus('success', t('msgProviderSettingsUpdated'));
 }
 
@@ -3635,7 +3658,17 @@ export async function toggleProvider(providerId) {
     hasProviderDescriptor
   );
 
-  await saveSettings({ enabledProviders, providerOrder });
+  const settingsUpdate = { enabledProviders, providerOrder };
+  if (Array.isArray(settings.multiPanelSlots)) {
+    settingsUpdate.multiPanelSlots = syncSlotsWithSettingsChange({
+      currentSlots: settings.multiPanelSlots,
+      enabledProviders,
+      providerOrder,
+      isKnownId: hasProviderDescriptor
+    });
+  }
+
+  await saveSettings(settingsUpdate);
   await requestOptionalProviderAccessSync();
   await renderProviderList();
   showStatus('success', t('msgProviderSettingsUpdated'));
@@ -3973,6 +4006,16 @@ async function importData(file) {
         ...data.settings,
         enabledProviders: currentSettings.enabledProviders // Don't overwrite provider settings
       };
+      if (Array.isArray(data.settings.multiPanelSlots)) {
+        settingsToImport.multiPanelSlots = syncSlotsWithSettingsChange({
+          currentSlots: data.settings.multiPanelSlots,
+          enabledProviders: currentSettings.enabledProviders,
+          providerOrder: Array.isArray(data.settings.providerOrder)
+            ? data.settings.providerOrder
+            : currentSettings.providerOrder,
+          isKnownId: hasProviderDescriptor
+        });
+      }
       await importSettings(settingsToImport);
     }
 

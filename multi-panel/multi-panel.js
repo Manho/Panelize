@@ -17,8 +17,15 @@ import {
 } from '../modules/providers.js';
 import {
   getProviderDescriptor,
-  hasProviderDescriptor
+  hasProviderDescriptor,
+  listProviderDescriptors
 } from '../modules/provider-registry.js';
+import {
+  createPanelSlot,
+  mergeSlotsIntoProviderOrder,
+  preserveForeignCustomSlots,
+  resolveInitialPanelSlots
+} from '../modules/panel-slots.js';
 import {
   getCustomProviderOrigin,
   isCustomProviderId,
@@ -27,7 +34,6 @@ import {
 } from '../modules/custom-providers.js';
 import { createCustomApiHostBridge } from '../modules/custom-api-bridge.js';
 import { createCustomSwRecoveryController } from '../modules/custom-sw-recovery.js';
-import { preserveForeignCustomIds } from '../modules/provider-order.js';
 import { DEFAULT_PROVIDER_IDS } from '../modules/provider-defaults.js';
 import { GROK_WEBSOCKET_COOKIE_SYNC_ACTION } from '../modules/grok-websocket-cookies.js';
 import {
@@ -1041,6 +1047,9 @@ async function updatePanelGeminiAccountIndex(
 
   if (persist) {
     await saveSetting('geminiAccountIndex', normalizedAccount);
+    if (panel && panels.includes(panel)) {
+      await saveProviderConfiguration();
+    }
   }
 }
 
@@ -1658,7 +1667,6 @@ async function loadSettings() {
   try {
     const settings = await chrome.storage.sync.get({
       multiPanelLayout: '1x3',
-      multiPanelProviders: DEFAULT_PROVIDERS,
       googleProviderMode: DEFAULT_GOOGLE_PROVIDER_MODE,
       geminiAccountIndex: DEFAULT_GEMINI_ACCOUNT_INDEX
     });
@@ -1983,20 +1991,30 @@ async function restoreStateIfNeeded() {
         }
       }
 
-      // Restore panel configuration (save to multiPanelProviders)
+      // Restore panel configuration (save to multiPanelSlots SSOT)
       if (state.panels && state.panels.length > 0) {
         pendingRestoredPanelAccounts = state.panels.map((p) => ({
           providerId: p.providerId,
           geminiAccountIndex: normalizeGeminiAccountIndex(p.geminiAccountIndex)
         }));
-        const providerIds = state.panels.map(p => p.providerId);
-        const existing = await chrome.storage.sync.get({ multiPanelProviders: null });
-        const nextMultiPanelProviders = preserveForeignCustomIds(
-          providerIds,
-          existing?.multiPanelProviders,
+        const restoredSlots = state.panels.map((p) =>
+          createPanelSlot(p.providerId, p.geminiAccountIndex)
+        );
+        const existing = await chrome.storage.sync.get({
+          multiPanelSlots: null,
+          multiPanelProviders: null
+        });
+        const previousSlots = Array.isArray(existing?.multiPanelSlots)
+          ? existing.multiPanelSlots
+          : (Array.isArray(existing?.multiPanelProviders)
+            ? existing.multiPanelProviders.map((id) => createPanelSlot(id))
+            : null);
+        const nextMultiPanelSlots = preserveForeignCustomSlots(
+          restoredSlots,
+          previousSlots,
           hasProviderDescriptor
         );
-        await chrome.storage.sync.set({ multiPanelProviders: nextMultiPanelProviders });
+        await chrome.storage.sync.set({ multiPanelSlots: nextMultiPanelSlots });
       }
 
       if (state.googleProviderMode) {
@@ -2021,31 +2039,28 @@ async function restoreStateIfNeeded() {
 async function initializePanels() {
   try {
     const settings = await chrome.storage.sync.get({
+      multiPanelSlots: null,
       providerOrder: null,
       enabledProviders: DEFAULT_PROVIDERS,
-      multiPanelProviders: DEFAULT_PROVIDERS
+      multiPanelProviders: null
     });
     const availableProviderIds = new Set(
       (await getEnabledProviders()).map(({ id }) => id)
     );
 
-    // Use providerOrder if available (from settings page), fallback to multiPanelProviders
-    let providerIds;
-    if (settings.providerOrder && Array.isArray(settings.providerOrder) && settings.providerOrder.length > 0) {
-      // Use providerOrder directly since it now reflects enabled providers in correct order
-      // Filter to providers that are enabled and authorized on this device.
-      providerIds = settings.providerOrder.filter(id => availableProviderIds.has(id));
-    } else {
-      // Fallback: use enabledProviders in their stored order, or multiPanelProviders
-      const configuredProviderIds = settings.enabledProviders || settings.multiPanelProviders;
-      providerIds = configuredProviderIds.filter(id => availableProviderIds.has(id));
-    }
-
     const panelCount = LAYOUT_PANEL_COUNTS[currentLayout] || 4;
-    const count = Math.min(providerIds.length, panelCount);
-    const initialProviderIds = providerIds.slice(0, count);
+    const initialSlots = resolveInitialPanelSlots({
+      multiPanelSlots: settings.multiPanelSlots,
+      providerOrder: settings.providerOrder,
+      enabledProviders: settings.enabledProviders,
+      legacyMultiPanelProviders: settings.multiPanelProviders,
+      availableProviderIds,
+      defaultProviderIds: DEFAULT_PROVIDERS,
+      maxCount: panelCount
+    });
+    const count = initialSlots.length;
 
-    if (initialProviderIds.some(requiresOptionalProviderAccessSync)) {
+    if (initialSlots.some(slot => requiresOptionalProviderAccessSync(slot.providerId))) {
       await requestOptionalProviderAccessSync();
     }
 
@@ -2056,16 +2071,19 @@ async function initializePanels() {
 
     // Create all panels and load in parallel for fastest total time
     for (let i = 0; i < count; i++) {
-      let restoredGeminiAccountIndex;
-      if (restoredQueue && isGeminiProvider(providerIds[i])) {
-        const matchIdx = restoredQueue.findIndex(entry => entry.providerId === providerIds[i]);
+      const slot = initialSlots[i];
+      let resolvedGeminiAccountIndex = isGeminiProvider(slot.providerId) && slot.accountIndex !== undefined
+        ? slot.accountIndex
+        : undefined;
+      if (restoredQueue && isGeminiProvider(slot.providerId)) {
+        const matchIdx = restoredQueue.findIndex(entry => entry.providerId === slot.providerId);
         if (matchIdx !== -1) {
-          restoredGeminiAccountIndex = restoredQueue.splice(matchIdx, 1)[0].geminiAccountIndex;
+          resolvedGeminiAccountIndex = restoredQueue.splice(matchIdx, 1)[0].geminiAccountIndex;
         }
       }
-      await addPanel(providerIds[i], {
+      await addPanel(slot.providerId, {
         saveConfig: false,
-        geminiAccountIndex: restoredGeminiAccountIndex
+        geminiAccountIndex: resolvedGeminiAccountIndex
       });
     }
 
@@ -2341,11 +2359,6 @@ function removePanel(panelId, { saveConfig = true } = {}) {
     document.querySelectorAll('.layout-option').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.layout === shrunkLayout);
     });
-
-    // Save configuration with the new layout
-    if (saveConfig) {
-      saveProviderConfiguration();
-    }
   }
 
   // Update selectors
@@ -2473,16 +2486,37 @@ function updatePanelSelectors() {
 }
 
 async function saveProviderConfiguration() {
-  const providerIds = panels.map(p => p.providerId);
+  const slots = panels.map((p) =>
+    createPanelSlot(
+      p.providerId,
+      isGeminiProvider(p.providerId) ? getPanelGeminiAccountIndex(p) : null
+    )
+  );
   try {
-    const existing = await chrome.storage.sync.get({ multiPanelProviders: null });
-    const nextMultiPanelProviders = preserveForeignCustomIds(
-      providerIds,
-      existing?.multiPanelProviders,
+    const existing = await chrome.storage.sync.get({
+      multiPanelSlots: null,
+      providerOrder: null,
+      multiPanelProviders: null
+    });
+    const previousSlots = Array.isArray(existing?.multiPanelSlots)
+      ? existing.multiPanelSlots
+      : (Array.isArray(existing?.multiPanelProviders)
+        ? existing.multiPanelProviders.map((id) => createPanelSlot(id))
+        : null);
+    const nextMultiPanelSlots = preserveForeignCustomSlots(
+      slots,
+      previousSlots,
       hasProviderDescriptor
     );
+    const allKnownIds = listProviderDescriptors().map(({ id }) => id);
+    const nextProviderOrder = mergeSlotsIntoProviderOrder(
+      nextMultiPanelSlots,
+      existing?.providerOrder,
+      allKnownIds
+    );
     await chrome.storage.sync.set({
-      multiPanelProviders: nextMultiPanelProviders,
+      multiPanelSlots: nextMultiPanelSlots,
+      providerOrder: nextProviderOrder,
       multiPanelLayout: currentLayout
     });
   } catch (error) {
