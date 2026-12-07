@@ -179,6 +179,7 @@ let uploadedAttachments = []; // Array of { id, kind, name, type, ext, size, dat
 let failedFillPanelIds = new Set();
 let readyToSubmitPanelIds = new Set();
 let submittedPanelIds = new Set();
+let pendingSubmitCycleRatingRecorded = false;
 let pendingFillAttachmentIdsByPanel = new Map();
 let sendStatusClearTimerId = null;
 const broadcastGate = createBroadcastGate();
@@ -876,6 +877,8 @@ function reloadPanelIframe(panel, overrideUrl = null, { isRecoveryReload = false
   if (!iframe) {
     return;
   }
+
+  clearPanelPendingSubmitState(panel.id);
 
   const nextUrl = overrideUrl || getProviderFrameUrl(panel.providerId, panel);
   showPanelLoadingState(panelEl, provider);
@@ -2612,6 +2615,25 @@ function updateActionButtons() {
   }
 }
 
+function clearPanelPendingSubmitState(panelId) {
+  if (!panelId) {
+    return;
+  }
+  const removedReady = readyToSubmitPanelIds.delete(panelId);
+  const removedFailed = failedFillPanelIds.delete(panelId);
+  const removedSubmitted = submittedPanelIds.delete(panelId);
+  const removedPending = pendingFillAttachmentIdsByPanel.delete(panelId);
+  const removedOutcome = Boolean(fillOutcomeState?.outcomes?.delete(panelId));
+  if (readyToSubmitPanelIds.size === 0 && failedFillPanelIds.size === 0) {
+    submittedPanelIds = new Set();
+    fillOutcomeState = null;
+    pendingSubmitCycleRatingRecorded = false;
+  }
+  if (removedReady || removedFailed || removedSubmitted || removedPending || removedOutcome) {
+    updateActionButtons();
+  }
+}
+
 function resetFillRetryState({ preservePendingSubmit = false } = {}) {
   fillPayloadRevision += 1;
   pendingFillAttachmentIdsByPanel = new Map();
@@ -2620,6 +2642,7 @@ function resetFillRetryState({ preservePendingSubmit = false } = {}) {
   if (!preservePendingSubmit) {
     readyToSubmitPanelIds = new Set();
     submittedPanelIds = new Set();
+    pendingSubmitCycleRatingRecorded = false;
   }
   updateActionButtons();
 }
@@ -2711,14 +2734,14 @@ export async function broadcastMessage(text, autoSubmit = true) {
     // instead of running another fill pass (even after a partial failure).
     if (autoSubmit && readyToSubmitPanelIds.size > 0) {
       const submitTargets = getSubmitTargetPanels(panels, readyToSubmitPanelIds);
-      await triggerSendButtons({ targetPanels: submitTargets });
+      await triggerSendButtons({ targetPanels: submitTargets, fromPendingSubmit: true });
       return;
     }
 
     if (!text.trim() && !hasAttachments) {
       // If input is empty and autoSubmit is true, just trigger send buttons
       if (autoSubmit) {
-        await triggerSendButtons();
+        await triggerSendButtons({ fromPendingSubmit: false });
         return;
       }
       showToast(
@@ -2741,7 +2764,6 @@ export async function broadcastMessage(text, autoSubmit = true) {
     fillBtn.disabled = true;
     setSendStatus(shouldAutoSubmit ? 'Sending...' : 'Filling...', 'send-status');
 
-    const isSendAllRetryPass = Boolean(autoSubmit && failedFillPanelIds.size > 0);
     const targetPanels = hasAttachments && failedFillPanelIds.size > 0
       ? getFillTargetPanels(panels, failedFillPanelIds)
       : panels;
@@ -2754,12 +2776,11 @@ export async function broadcastMessage(text, autoSubmit = true) {
       targetPanels.forEach(panel => sendFocusFillingPanelIds.add(panel.id));
     }
 
-    // Retry Failed (#fill-input-btn) targets only failed panels; Send All (#send-all-btn)
-    // reaches every panel so any panel cleared manually by the user is re-populated.
+    // Retry targeting reaches only failed panels; Send All in pending-submit state is handled above.
     const panelResults = await Promise.allSettled(
       targetPanels.map(panel => {
         const wasPanelFailed = previousFailedPanelIds.has(panel.id);
-        const isPanelRetry = wasPanelFailed || isSendAllRetryPass;
+        const isPanelRetry = wasPanelFailed;
         const panelSupportsAttachments = supportsImageUpload(panel.providerId);
         let panelAttachments = [];
         let fallbackAttachments = null;
@@ -2767,9 +2788,6 @@ export async function broadcastMessage(text, autoSubmit = true) {
           if (wasPanelFailed && pendingFillAttachmentIdsByPanel.has(panel.id)) {
             const pendingIds = new Set(pendingFillAttachmentIdsByPanel.get(panel.id));
             panelAttachments = uploadedAttachments.filter(att => pendingIds.has(att.id));
-            fallbackAttachments = uploadedAttachments;
-          } else if (isSendAllRetryPass && !wasPanelFailed) {
-            panelAttachments = [];
             fallbackAttachments = uploadedAttachments;
           } else {
             panelAttachments = uploadedAttachments;
@@ -4229,7 +4247,7 @@ async function temporaryChatAllProviders() {
 }
 
 // Trigger send buttons only (no text injection) - used after Fill or pending attachment Submit
-async function triggerSendButtons({ targetPanels = null } = {}) {
+async function triggerSendButtons({ targetPanels = null, fromPendingSubmit = false } = {}) {
   const sendBtn = document.getElementById('send-all-btn');
   const fillBtn = document.getElementById('fill-input-btn');
   const effectivePanels = Array.isArray(targetPanels)
@@ -4296,9 +4314,20 @@ async function triggerSendButtons({ targetPanels = null } = {}) {
       submittedPanelIds.add(panelId);
     }
 
+    // Count at most once per pending-submit fill cycle (never on empty-input triggers).
+    const shouldCountForRating =
+      fromPendingSubmit &&
+      summary.successfulCount > 0 &&
+      !pendingSubmitCycleRatingRecorded;
+    if (shouldCountForRating) {
+      pendingSubmitCycleRatingRecorded = true;
+      recordSendForRatingPrompt();
+    }
+
     if (readyToSubmitPanelIds.size === 0 && failedFillPanelIds.size === 0) {
       submittedPanelIds = new Set();
       fillOutcomeState = null;
+      pendingSubmitCycleRatingRecorded = false;
     }
     updateActionButtons();
 
@@ -4327,10 +4356,6 @@ async function triggerSendButtons({ targetPanels = null } = {}) {
         .filter(panel => summary.failedPanelIds.has(panel.id))
         .map(panel => `${panel.providerId}:${summary.failedReasons.get(panel.id) || 'injection-error'}`);
       console.warn(`[Multi-Panel] Submit failed for panels: ${failedPanels.join(', ')}`);
-    }
-
-    if (summary.successfulCount > 0) {
-      recordSendForRatingPrompt();
     }
   } catch (error) {
     console.error('Error in triggerSendButtons:', error);

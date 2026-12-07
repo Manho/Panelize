@@ -7731,7 +7731,9 @@
           startChatgptSendTracking(event.data.requestId, provider);
         }
         console.log('[Text Injection] Triggering send for', provider);
-        const submitted = clickSendButton(provider, providerMode);
+        const submitted = clickSendButton(provider, providerMode, {
+          allowEnterFallback: !hasDisabledSlowSendControl(provider)
+        });
         postMultiPanelActionResult(
           event.data.requestId,
           provider,

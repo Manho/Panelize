@@ -319,6 +319,7 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
     expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit (1/3)');
 
     // Pass 4: Clicking Submit now submits ONLY Kimi (not already-submitted DeepSeek/ChatGPT)
+    // and does NOT double-count rating for the same fill cycle!
     deepseek.fakeWindow.postMessage.mockClear();
     kimi.fakeWindow.postMessage.mockClear();
     chatgpt.fakeWindow.postMessage.mockClear();
@@ -328,6 +329,7 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
     expect(chatgpt.fakeWindow.postMessage).not.toHaveBeenCalled();
     expect(kimi.fakeWindow.postMessage.mock.calls.every(([m]) => m.type === 'TRIGGER_SEND')).toBe(true);
     expect(document.getElementById('send-status').textContent).toBe('Sent to 1 AI');
+    expect(localStore[RATING_PROMPT_STORAGE_KEY]?.sendCount).toBe(1);
   });
 
   it('reports real per-panel submit failures instead of unconditionally claiming Sent to N AIs, and skips rating count when 0 succeed', async () => {
@@ -371,11 +373,17 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
     expect(document.getElementById('send-status').className).toContain('error');
     expect(localStore[RATING_PROMPT_STORAGE_KEY]?.sendCount).toBe(1);
 
-    // Submit pass 3: Kimi now succeeds -> count increments to 2 and exits pending-submit state
+    // Submit pass 3: Kimi now succeeds -> exits pending-submit state, still counted ONCE for this fill cycle
     kimiSubmitOk = true;
     await mod.broadcastMessage('', true);
     expect(document.getElementById('send-status').textContent).toBe('Sent to 1 AI');
     expect(sendBtn.dataset.pendingSubmit).toBe('false');
+    expect(localStore[RATING_PROMPT_STORAGE_KEY]?.sendCount).toBe(1);
+
+    // A fresh fill + submit cycle increments sendCount to 2
+    await attachSampleImage('next-cycle.png');
+    await mod.broadcastMessage('Second prompt cycle', true);
+    await mod.broadcastMessage('', true);
     await vi.waitFor(() => {
       expect(localStore[RATING_PROMPT_STORAGE_KEY]?.sendCount).toBe(2);
     });
@@ -455,6 +463,73 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
 
     await attachSampleImage('third.png');
     expect(sendBtn.dataset.pendingSubmit).toBe('false');
+    expect(sendBtn.querySelector('.btn-text').textContent).toBe('Send All');
+    expect(hintEl.hidden).toBe(true);
+  });
+
+  it('does not increment rating sendCount on empty unified-input Send All / Enter', async () => {
+    const { mod, handleByProvider } = await bootMultiPanel(['deepseek', 'kimi']);
+    wirePanelResponder(handleByProvider.deepseek, {
+      getFillOutcome: () => ({ ok: true }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+    wirePanelResponder(handleByProvider.kimi, {
+      getFillOutcome: () => ({ ok: true }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+
+    await mod.broadcastMessage('', true);
+    expect(document.getElementById('send-status').textContent).toBe('Sent to 2 AIs');
+    expect(localStore[RATING_PROMPT_STORAGE_KEY]).toBeUndefined();
+  });
+
+  it('removes a reloaded panel from readyToSubmitPanelIds so Submit skips its freshly reloaded empty composer', async () => {
+    const { mod, handleByProvider } = await bootMultiPanel(['deepseek', 'kimi']);
+    const { deepseek, kimi } = handleByProvider;
+
+    wirePanelResponder(deepseek, {
+      getFillOutcome: () => ({ ok: true }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+    wirePanelResponder(kimi, {
+      getFillOutcome: () => ({ ok: true }),
+      getSubmitOutcome: () => ({ ok: true }),
+    });
+
+    await attachSampleImage();
+    await mod.broadcastMessage('Reload safety check', true);
+
+    const sendBtn = document.getElementById('send-all-btn');
+    const hintEl = document.getElementById('pending-submit-hint');
+    expect(sendBtn.dataset.pendingSubmit).toBe('true');
+    expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit');
+
+    // Reload DeepSeek panel -> must drop ONLY DeepSeek from readyToSubmitPanelIds
+    deepseek.panelEl.querySelector('.refresh-panel-btn').click();
+    await vi.waitFor(() => {
+      expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit (1/2)');
+    });
+    expect(sendBtn.dataset.pendingSubmit).toBe('true');
+    expect(hintEl.hidden).toBe(false);
+
+    // Clicking Submit now sends ONLY to Kimi, never into reloaded DeepSeek
+    deepseek.fakeWindow.postMessage.mockClear();
+    kimi.fakeWindow.postMessage.mockClear();
+    await mod.broadcastMessage('', true);
+    expect(deepseek.fakeWindow.postMessage).not.toHaveBeenCalled();
+    expect(kimi.fakeWindow.postMessage.mock.calls.every(([m]) => m.type === 'TRIGGER_SEND')).toBe(true);
+    expect(sendBtn.dataset.pendingSubmit).toBe('false');
+    expect(hintEl.hidden).toBe(true);
+
+    // Reloading the sole ready panel exits pending-submit state completely
+    await attachSampleImage('single.png');
+    await mod.broadcastMessage('Reload all ready panels', true);
+    expect(sendBtn.dataset.pendingSubmit).toBe('true');
+    deepseek.panelEl.querySelector('.refresh-panel-btn').click();
+    kimi.panelEl.querySelector('.refresh-panel-btn').click();
+    await vi.waitFor(() => {
+      expect(sendBtn.dataset.pendingSubmit).toBe('false');
+    });
     expect(sendBtn.querySelector('.btn-text').textContent).toBe('Send All');
     expect(hintEl.hidden).toBe(true);
   });

@@ -220,7 +220,8 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
     ],
     senderFiles: [
       'content-scripts/text-injection-all-providers.js',
-      'content-scripts/custom-provider-driver.js'
+      'content-scripts/custom-provider-driver.js',
+      'api-panel/api-panel.js'
     ],
     receiverFiles: ['modules/panel-action-results.js', 'multi-panel/multi-panel.js']
   }),
