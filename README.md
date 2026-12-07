@@ -151,7 +151,7 @@ Add in **Settings → Add custom AI** (or click **Add custom AI / More providers
 2. Click **"Add to Chrome"**
 3. Done! Press `Cmd/Ctrl + Shift + E` to open Panelize
 
-> **Works on Edge too:** Install directly from the Chrome Web Store.
+> **Browser support:** Panelize officially supports Chromium-based browsers (Chrome, Microsoft Edge, Brave, Arc) and can be installed directly from the Chrome Web Store. A Firefox build is not currently maintained.
 
 <details>
 <summary><strong>Manual Installation (for developers)</strong></summary>

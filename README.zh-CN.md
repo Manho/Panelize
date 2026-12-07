@@ -139,7 +139,7 @@ Panelize是一个免费、开源的Chrome / Edge扩展：一次输入，同时�
 2. 点击**Add to Chrome**
 3. 安装完成后按`Cmd/Ctrl + Shift + E`打开Panelize
 
-> **Edge也可用：** 可直接从Chrome Web Store安装。
+> **浏览器支持：** Panelize官方支持基于Chromium的浏览器（Chrome、Microsoft Edge、Brave、Arc），可直接从Chrome Web Store安装；目前暂不维护Firefox版本。
 
 <details>
 <summary><strong>手动安装（开发者）</strong></summary>

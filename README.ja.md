@@ -139,7 +139,7 @@ Panelize は、1つのプロンプトを ChatGPT、Claude、Gemini、Grok、Deep
 2. **Add to Chrome** をクリック
 3. インストール後、`Cmd/Ctrl + Shift + E` で Panelize を開く
 
-> **Edge でも利用可能：** Chrome Web Store からそのままインストールできます。
+> **対応ブラウザ：** Panelize は Chromium 系ブラウザ（Chrome、Microsoft Edge、Brave、Arc）を公式サポートしており、Chrome Web Store からそのままインストールできます。現在 Firefox 版はメンテナンスしていません。
 
 <details>
 <summary><strong>手動インストール（開発者向け）</strong></summary>
