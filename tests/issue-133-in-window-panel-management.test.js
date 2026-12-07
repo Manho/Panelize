@@ -843,4 +843,33 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       }
     }
   });
+
+  it('focuses the drag handle on pointerdown so keyboard ArrowLeft/ArrowRight works immediately after clicking the handle', async () => {
+    const origMoveBefore = Element.prototype.moveBefore;
+    Element.prototype.moveBefore = vi.fn(function mockMoveBefore(node, refNode) {
+      this.insertBefore(node, refNode);
+    });
+
+    try {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'gemini']);
+      const geminiHandle = handleByProvider.gemini.panelEl.querySelector('.panel-drag-handle');
+      expect(document.activeElement).not.toBe(geminiHandle);
+
+      geminiHandle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
+      geminiHandle.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+      expect(document.activeElement).toBe(geminiHandle);
+
+      geminiHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+
+      const domIds = Array.from(document.querySelectorAll('#panel-grid > .panel-item'))
+        .map((el) => el.querySelector('.panel-header-left img')?.dataset.providerId);
+      expect(domIds).toEqual(['gemini', 'chatgpt']);
+    } finally {
+      if (origMoveBefore !== undefined) {
+        Element.prototype.moveBefore = origMoveBefore;
+      } else {
+        delete Element.prototype.moveBefore;
+      }
+    }
+  });
 });

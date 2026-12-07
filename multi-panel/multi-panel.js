@@ -1029,6 +1029,7 @@ function bindPanelDragHandle(handleEl, panelId) {
     }
 
     event.preventDefault();
+    handleEl.focus?.({ preventScroll: true });
     try {
       handleEl.setPointerCapture?.(event.pointerId);
     } catch {
