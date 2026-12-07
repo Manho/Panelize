@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.5 - 2026-12-07
+- Make attachment Fill-to-Submit explicit and recoverable in Multi-Panel: switch the primary button to Submit / Submit (N/M) with a persistent upload-verification hint, allow submitting cleanly filled panels on partial failure, add two-step Clear and Retry Failed recovery, and use real per-panel submit acknowledgements without false Enter-key ACKs on disabled slow-upload send buttons (#134).
+- Fix the rating prompt counter missing successful attachment submissions, make rating prompt copy store-neutral across all 10 locales, and route review links strictly by extension runtime ID for dual-store readiness.
+- Clarify Chromium-only browser support in README.md, README.zh-CN.md, and README.ja.md.
+
 ## 2.3.4 - 2026-11-27
 - Fix false upload failure (preview-timeout) on Gemini Hydrogen when sending files with text by confirming deferred preview uploads via ProcessFile completion with a rejection-free settle window and matching truncated attachment chip names.
 - Eliminate Permissions policy violation: focus-without-user-activation extension errors by guarding programmatic focus calls in sandboxed cross-origin provider iframes when denied without user activation.
