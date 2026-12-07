@@ -511,4 +511,129 @@ test.describe('Issue #133 In-Window Panel Management & Storage SSOT E2E', () => 
       await extension.close();
     }
   });
+
+  test('Regression E2E (P1-2, P2-1, P2-4, P2-5): Gemini Default + /u/1 survives reopen, muted Gemini account switch stays muted, Settings unrelated toggle preserves interleaved slots, and external Settings reorder live-applies with zero iframe reload', async () => {
+    const extension = await launchExtension({ viewport: { width: 1440, height: 900 } });
+    const runtimeErrors = [];
+    try {
+      await extension.context.route('https://gemini.google.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: `Gemini-${route.request().url()}`, bgColor: '#eff6ff' }),
+      }));
+      await extension.context.route('https://chatgpt.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: 'ChatGPT-Interleaved', bgColor: '#fff5f5' }),
+      }));
+
+      // Seed interleaved [Gemini Default (null), ChatGPT, Gemini /u/1] with global geminiAccountIndex = 1
+      await extension.serviceWorker.evaluate(async () => {
+        await chrome.storage.sync.set({
+          enabledProviders: ['gemini', 'chatgpt', 'kimi'],
+          providerOrder: ['gemini', 'chatgpt', 'kimi'],
+          geminiAccountIndex: 1,
+          multiPanelSlots: [
+            { providerId: 'gemini' },
+            { providerId: 'chatgpt' },
+            { providerId: 'gemini', accountIndex: 1 },
+          ],
+          multiPanelLayout: '1x3',
+        });
+      });
+
+      const page = await extension.context.newPage();
+      page.on('pageerror', (err) => runtimeErrors.push(`pageerror: ${err.message}`));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          runtimeErrors.push(`console.error: ${msg.text()}`);
+        }
+      });
+
+      await page.goto(extension.extensionUrl('multi-panel/multi-panel.html'));
+      await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(3);
+
+      // P1-2: First Gemini panel MUST stay Default (''), third Gemini panel MUST stay /u/1 ('1')
+      const panel0 = page.locator('#panel-grid > .panel-item').nth(0);
+      const panel2 = page.locator('#panel-grid > .panel-item').nth(2);
+      await expect(panel0.locator('.panel-gemini-account-select')).toHaveValue('');
+      await expect(panel2.locator('.panel-gemini-account-select')).toHaveValue('1');
+      await expect(panel0.locator('iframe')).toHaveAttribute('src', 'https://gemini.google.com');
+      await expect(panel2.locator('iframe')).toHaveAttribute('src', 'https://gemini.google.com/u/1/app');
+
+      // Reload Multi-Panel -> Default + /u/1 MUST survive reopen verbatim
+      await page.reload();
+      await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(3);
+      await expect(page.locator('#panel-grid > .panel-item').nth(0).locator('.panel-gemini-account-select')).toHaveValue('');
+      await expect(page.locator('#panel-grid > .panel-item').nth(2).locator('.panel-gemini-account-select')).toHaveValue('1');
+      await expect.poll(() => extension.serviceWorker.evaluate(async () => (
+        (await chrome.storage.sync.get('multiPanelSlots')).multiPanelSlots
+      ))).toEqual([
+        { providerId: 'gemini' },
+        { providerId: 'chatgpt' },
+        { providerId: 'gemini', accountIndex: 1 },
+      ]);
+
+      // P2-4: Mute Gemini /u/1, switch it to /u/3, reload -> stays muted on /u/3
+      await page.locator('#panel-grid > .panel-item').nth(2).locator('.mute-panel-btn').click();
+      await expect(page.locator('#panel-grid > .panel-item').nth(2)).toHaveClass(/is-muted/);
+      await page.locator('#panel-grid > .panel-item').nth(2).locator('.panel-gemini-account-select').selectOption('3');
+      await expect.poll(() => extension.serviceWorker.evaluate(async (key) => (
+        (await chrome.storage.session.get(key))[key]
+      ), MULTI_PANEL_MUTED_SLOTS_KEY)).toEqual([
+        { index: 2, providerId: 'gemini', accountIndex: 3 },
+      ]);
+
+      await page.reload();
+      await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(3);
+      await expect(page.locator('#panel-grid > .panel-item').nth(2)).toHaveClass(/is-muted/);
+      await expect(page.locator('#panel-grid > .panel-item').nth(2).locator('.panel-gemini-account-select')).toHaveValue('3');
+
+      // Tag live ChatGPT iframe token before Settings interactions
+      await expect.poll(() => page.frames().find((f) => f.url().startsWith('https://chatgpt.com'))).toBeTruthy();
+      const chatgptFrame = page.frames().find((f) => f.url().startsWith('https://chatgpt.com'));
+      const chatgptToken = await chatgptFrame.evaluate(() => window.__liveInstanceToken);
+
+      // P2-1: Open Settings and toggle OFF unrelated `kimi` -> interleaved [gemini, chatgpt, gemini/3] MUST NOT regroup
+      const optionsPage = await extension.context.newPage();
+      await optionsPage.goto(extension.extensionUrl('options/options.html'));
+      await expect(optionsPage.locator('.provider-item[data-provider-id="kimi"]')).toBeVisible();
+      await optionsPage.locator('.provider-item[data-provider-id="kimi"] .toggle-switch').click();
+
+      await expect.poll(() => extension.serviceWorker.evaluate(async () => (
+        (await chrome.storage.sync.get('enabledProviders')).enabledProviders
+      ))).not.toContain('kimi');
+      const slotsAfterToggle = await extension.serviceWorker.evaluate(async () => (
+        (await chrome.storage.sync.get('multiPanelSlots')).multiPanelSlots
+      ));
+      expect(slotsAfterToggle).toEqual([
+        { providerId: 'gemini' },
+        { providerId: 'chatgpt' },
+        { providerId: 'gemini', accountIndex: 3 },
+      ]);
+
+      // P2-5: External Settings reorder moves chatgpt ahead of gemini -> live moveBefore() reorder with ZERO iframe reload
+      await extension.serviceWorker.evaluate(async () => {
+        await chrome.storage.sync.set({
+          providerOrder: ['chatgpt', 'gemini'],
+          multiPanelSlots: [
+            { providerId: 'chatgpt' },
+            { providerId: 'gemini' },
+            { providerId: 'gemini', accountIndex: 3 },
+          ],
+        });
+      });
+
+      await expect.poll(() => getPanelOrderSnapshot(page)).toEqual({
+        domProviders: ['chatgpt', 'gemini', 'gemini'],
+        visualProviders: ['chatgpt', 'gemini', 'gemini'],
+        chipProviders: ['chatgpt', 'gemini', 'gemini'],
+      });
+      // Prove ChatGPT iframe did NOT reload during live external reorder!
+      const liveChatgptFrame = page.frames().find((f) => f.url().startsWith('https://chatgpt.com'));
+      expect(await liveChatgptFrame.evaluate(() => window.__liveInstanceToken)).toBe(chatgptToken);
+
+      expect(runtimeErrors).toEqual([]);
+    } finally {
+      await extension.close();
+    }
+  });
 });

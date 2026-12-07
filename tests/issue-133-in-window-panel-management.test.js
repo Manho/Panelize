@@ -175,12 +175,15 @@ describe('Issue #133 pure helpers: moveBefore, drop hit-testing, session mute se
         expect(messages[key].message.trim().length, `${locale}:${key}`).toBeGreaterThan(0);
         expect(messages[key].message, `${locale}:${key}`).not.toMatch(/Chrome Web Store/i);
       }
+      // P2-2: Restore panel tooltip must not promise Esc when iframe focus cannot bubble Escape
+      expect(messages.panelRestoreTitle.message, `${locale}:panelRestoreTitle`).not.toMatch(/\((?:Esc|Échap)\)/i);
     }
   });
 });
 
 describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape guard, and moveBefore feature detection', () => {
   let cleanupListeners = [];
+  let storageChangeListeners = [];
   let sessionStore = {};
   let syncStore = {};
   let localStore = {};
@@ -188,6 +191,7 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
   beforeEach(() => {
     vi.clearAllMocks();
     cleanupListeners = [];
+    storageChangeListeners = [];
     sessionStore = {};
     syncStore = {};
     localStore = {};
@@ -258,6 +262,9 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       Object.assign(syncStore, structuredClone(items));
       return Promise.resolve();
     });
+    chrome.storage.onChanged.addListener.mockImplementation((listener) => {
+      storageChangeListeners.push(listener);
+    });
     chrome.runtime.sendMessage.mockImplementation((_msg, callback) => {
       if (callback) callback({ success: true });
       return Promise.resolve({ success: true });
@@ -277,15 +284,20 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
     document.body.innerHTML = '';
   });
 
-  async function bootMultiPanel(providerIds, { initialSession = {}, extraSync = {} } = {}) {
+  async function bootMultiPanel(
+    providerIds,
+    { initialSession = {}, extraSync = {}, extraLocal = {}, expectedPanelCount = providerIds.length } = {}
+  ) {
     for (const cleanup of cleanupListeners.splice(0)) {
       cleanup();
     }
+    storageChangeListeners = [];
     vi.resetModules();
     Object.assign(sessionStore, structuredClone(initialSession));
+    Object.assign(localStore, structuredClone(extraLocal));
     document.body.innerHTML = MULTI_PANEL_BODY_HTML;
 
-    const layout = `1x${Math.max(1, Math.min(providerIds.length, 12))}`;
+    const layout = `1x${Math.max(1, Math.min(expectedPanelCount, 12))}`;
     syncStore = {
       theme: 'light',
       language: 'en',
@@ -305,7 +317,7 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
 
     const mod = await import('../multi-panel/multi-panel.js');
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('#panel-grid .panel-item')).toHaveLength(providerIds.length);
+      expect(document.querySelectorAll('#panel-grid .panel-item')).toHaveLength(expectedPanelCount);
     });
     await vi.waitFor(() => {
       const calls = chrome.storage.session.get.mock.calls.map(([arg]) => arg);
@@ -315,7 +327,8 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
     const panelItems = Array.from(document.querySelectorAll('#panel-grid .panel-item'));
     const handleByProvider = {};
     panelItems.forEach((panelEl, index) => {
-      const providerId = providerIds[index];
+      const providerId =
+        panelEl.querySelector('.panel-header-left img')?.dataset.providerId || providerIds[index];
       const iframe = panelEl.querySelector('iframe');
       const fakeWindow = {
         marker: providerId,
@@ -335,7 +348,7 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       };
     });
 
-    return { mod, handleByProvider };
+    return { mod, handleByProvider, panelItems };
   }
 
   it('mutes via header or toolbar chip, persists ONLY in chrome.storage.session, skips Send All / New Chat / Temp Chat, and guards all-muted sends', async () => {
@@ -492,6 +505,8 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
     expect(grid.classList.contains('has-maximized-panel')).toBe(true);
     expect(claude.panelEl.classList.contains('is-maximized')).toBe(true);
     expect(maxBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(maxBtn.title).toBe('Restore panel');
+    expect(maxBtn.getAttribute('aria-label')).toBe('Restore panel');
     expect(chatgpt.panelEl.classList.contains('is-maximize-sibling')).toBe(true);
     expect(chatgpt.panelEl.inert).toBe(true);
     expect(gemini.panelEl.classList.contains('is-maximize-sibling')).toBe(true);
@@ -538,6 +553,211 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
     } finally {
       if (origMoveBefore !== undefined) {
         Element.prototype.moveBefore = origMoveBefore;
+      }
+    }
+  });
+
+  it('preserves unauthorized optional built-in and custom slots on Device B while removing explicitly closed openable panels (P1-1)', async () => {
+    const customId = 'custom-aa11bb22cc';
+    chrome.permissions.contains.mockImplementation(({ origins = [] } = {}) => {
+      const denied = origins.some(
+        (origin) => origin.includes('qianwen.com') || origin.includes('unauth.example.com')
+      );
+      return Promise.resolve(!denied);
+    });
+
+    const { handleByProvider } = await bootMultiPanel(
+      ['qwen-cn', 'chatgpt', customId, 'claude'],
+      {
+        expectedPanelCount: 2,
+        extraLocal: {
+          customProviders: [
+            {
+              id: customId,
+              kind: 'web',
+              name: 'Unauth Custom',
+              url: 'https://unauth.example.com/chat',
+              frameRuleId: 10055,
+              createdAt: 1,
+            },
+          ],
+        },
+        extraSync: {
+          multiPanelLayout: '1x4',
+          multiPanelSlots: [
+            { providerId: 'qwen-cn' },
+            { providerId: 'chatgpt' },
+            { providerId: customId },
+            { providerId: 'claude' },
+          ],
+        },
+      }
+    );
+
+    // Boot on Device B opened only chatgpt & claude while keeping qwen-cn + customId in sync
+    expect(syncStore.multiPanelSlots).toEqual([
+      { providerId: 'qwen-cn' },
+      { providerId: 'chatgpt' },
+      { providerId: customId },
+      { providerId: 'claude' },
+    ]);
+
+    // Explicitly closing locally openable Claude removes Claude while still keeping unauthorized slots
+    document
+      .querySelector(`.panel-selector[data-panel-id="${handleByProvider.claude.panelId}"] .remove-panel`)
+      .click();
+    await vi.waitFor(() => {
+      expect(syncStore.multiPanelSlots).toEqual([
+        { providerId: 'qwen-cn' },
+        { providerId: 'chatgpt' },
+        { providerId: customId },
+      ]);
+    });
+  });
+
+  it('preserves explicit Default (null) + /u/1 Gemini slots on reopen even when global geminiAccountIndex is 1 (P1-2)', async () => {
+    const { panelItems } = await bootMultiPanel(['gemini'], {
+      expectedPanelCount: 2,
+      extraSync: {
+        geminiAccountIndex: 1,
+        multiPanelLayout: '1x2',
+        multiPanelSlots: [
+          { providerId: 'gemini' },
+          { providerId: 'gemini', accountIndex: 1 },
+        ],
+      },
+    });
+
+    const select0 = panelItems[0].querySelector('.panel-gemini-account-select');
+    const select1 = panelItems[1].querySelector('.panel-gemini-account-select');
+    expect(select0.value).toBe('');
+    expect(select1.value).toBe('1');
+    expect(panelItems[0].querySelector('iframe').getAttribute('src')).toBe('https://gemini.google.com');
+    expect(panelItems[1].querySelector('iframe').getAttribute('src')).toBe('https://gemini.google.com/u/1/app');
+    expect(syncStore.multiPanelSlots).toEqual([
+      { providerId: 'gemini' },
+      { providerId: 'gemini', accountIndex: 1 },
+    ]);
+  });
+
+  it('updates session mute accountIndex when a muted Gemini panel switches accounts so it stays muted across reload (P2-4)', async () => {
+    const { panelItems } = await bootMultiPanel(['gemini', 'chatgpt'], {
+      extraSync: {
+        multiPanelSlots: [
+          { providerId: 'gemini', accountIndex: 0 },
+          { providerId: 'chatgpt' },
+        ],
+      },
+    });
+
+    // Mute Gemini /u/0
+    panelItems[0].querySelector('.mute-panel-btn').click();
+    expect(sessionStore[MULTI_PANEL_MUTED_SLOTS_KEY]).toEqual([
+      { index: 0, providerId: 'gemini', accountIndex: 0 },
+    ]);
+
+    // Switch muted Gemini panel to /u/2
+    const accountSelect = panelItems[0].querySelector('.panel-gemini-account-select');
+    accountSelect.value = '2';
+    accountSelect.dispatchEvent(new Event('change', { bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(sessionStore[MULTI_PANEL_MUTED_SLOTS_KEY]).toEqual([
+        { index: 0, providerId: 'gemini', accountIndex: 2 },
+      ]);
+    });
+
+    // Reboot Multi-Panel with persisted sync + session state -> Gemini /u/2 stays muted
+    const rebooted = await bootMultiPanel(['gemini', 'chatgpt'], {
+      initialSession: structuredClone(sessionStore),
+      extraSync: {
+        multiPanelSlots: structuredClone(syncStore.multiPanelSlots),
+      },
+    });
+    expect(rebooted.panelItems[0].classList.contains('is-muted')).toBe(true);
+    expect(rebooted.panelItems[1].classList.contains('is-muted')).toBe(false);
+  });
+
+  it('live-applies external Settings multiPanelSlots reorder via moveBefore and never reverts external order on unrelated saves (P2-5)', async () => {
+    const origMoveBefore = Element.prototype.moveBefore;
+    const moveBeforeSpy = vi.fn(function mockMoveBefore(node, refNode) {
+      this.insertBefore(node, refNode);
+    });
+    Element.prototype.moveBefore = moveBeforeSpy;
+
+    try {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini'], {
+        extraSync: {
+          multiPanelSlots: [
+            { providerId: 'chatgpt' },
+            { providerId: 'claude' },
+            { providerId: 'gemini', accountIndex: 0 },
+          ],
+        },
+      });
+
+      const grid = document.getElementById('panel-grid');
+      const getDomOrder = () =>
+        Array.from(grid.querySelectorAll(':scope > .panel-item')).map(
+          (el) => el.querySelector('.panel-header-left img')?.dataset.providerId
+        );
+
+      // Part A: External Settings reorder arrives while Multi-Panel is open -> live moveBefore reorder
+      const externalSlotsA = [
+        { providerId: 'gemini', accountIndex: 0 },
+        { providerId: 'chatgpt' },
+        { providerId: 'claude' },
+      ];
+      syncStore.providerOrder = ['gemini', 'chatgpt', 'claude'];
+      syncStore.multiPanelSlots = structuredClone(externalSlotsA);
+      storageChangeListeners.forEach((fn) =>
+        fn({ multiPanelSlots: { newValue: structuredClone(externalSlotsA) } }, 'sync')
+      );
+
+      expect(moveBeforeSpy).toHaveBeenCalled();
+      expect(getDomOrder()).toEqual(['gemini', 'chatgpt', 'claude']);
+      expect(handleByProvider.chatgpt.iframe.isConnected).toBe(true);
+      expect(handleByProvider.claude.iframe.isConnected).toBe(true);
+      expect(handleByProvider.gemini.iframe.isConnected).toBe(true);
+
+      // Part B: Maximize a panel so live moveBefore cannot run, then Settings reorders again
+      handleByProvider.chatgpt.panelEl.querySelector('.maximize-panel-btn').click();
+      const externalOrderB = ['claude', 'gemini', 'chatgpt'];
+      const externalSlotsB = [
+        { providerId: 'claude' },
+        { providerId: 'gemini', accountIndex: 0 },
+        { providerId: 'chatgpt' },
+      ];
+      syncStore.providerOrder = [...externalOrderB];
+      syncStore.multiPanelSlots = structuredClone(externalSlotsB);
+      storageChangeListeners.forEach((fn) =>
+        fn(
+          {
+            providerOrder: { newValue: [...externalOrderB] },
+            multiPanelSlots: { newValue: structuredClone(externalSlotsB) },
+          },
+          'sync'
+        )
+      );
+
+      // Trigger an unrelated Gemini account switch -> must NOT revert Settings order!
+      const geminiSelect = handleByProvider.gemini.panelEl.querySelector('.panel-gemini-account-select');
+      geminiSelect.value = '3';
+      geminiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await vi.waitFor(() => {
+        expect(syncStore.multiPanelSlots).toEqual([
+          { providerId: 'claude' },
+          { providerId: 'gemini', accountIndex: 3 },
+          { providerId: 'chatgpt' },
+        ]);
+      });
+      expect(syncStore.providerOrder).toEqual(externalOrderB);
+    } finally {
+      if (origMoveBefore !== undefined) {
+        Element.prototype.moveBefore = origMoveBefore;
+      } else {
+        delete Element.prototype.moveBefore;
       }
     }
   });

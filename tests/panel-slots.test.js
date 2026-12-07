@@ -5,6 +5,7 @@ import {
   normalizeMultiPanelSlots,
   preserveForeignCustomSlots,
   resolveInitialPanelSlots,
+  resolveInitialPanelSlotsWithSource,
   syncSlotsWithSettingsChange,
 } from '../modules/panel-slots.js';
 import { exportSettings, importSettings, resetSettings } from '../modules/settings.js';
@@ -60,6 +61,29 @@ describe('panel-slots SSOT helpers', () => {
       { providerId: 'custom-bbbbbbbbbb' },
       { providerId: 'chatgpt' },
       { providerId: 'custom-cccccccccc' },
+    ]);
+  });
+
+  it('preserves unauthorized optional built-ins and known-but-unauthorized custom slots while keeping locally removed openable slots removed (P1-1)', () => {
+    // Device B can only open chatgpt and claude; doubao (optional built-in) and
+    // custom-aa11bb22cc (synced custom provider) are not openable on Device B.
+    const availableOnDeviceB = new Set(['chatgpt', 'claude']);
+    const previous = [
+      { providerId: 'doubao' },
+      { providerId: 'chatgpt' },
+      { providerId: 'claude' },
+      { providerId: 'custom-aa11bb22cc' },
+      { providerId: 'invalid-garbage-id' },
+    ];
+    // User on Device B explicitly closed claude, leaving only chatgpt open.
+    const next = [{ providerId: 'chatgpt' }];
+
+    expect(
+      preserveForeignCustomSlots(next, previous, (id) => availableOnDeviceB.has(id))
+    ).toEqual([
+      { providerId: 'doubao' },
+      { providerId: 'chatgpt' },
+      { providerId: 'custom-aa11bb22cc' },
     ]);
   });
 
@@ -140,6 +164,129 @@ describe('panel-slots SSOT helpers', () => {
         isKnownId: (id) => known.has(id),
       })
     ).toBeNull();
+  });
+
+  it('preserves interleaved duplicate slots when toggling or reordering unrelated providers in Settings (P2-1)', () => {
+    const known = new Set(['chatgpt', 'claude', 'gemini', 'kimi', 'deepseek']);
+    const interleaved = [
+      { providerId: 'gemini', accountIndex: 0 },
+      { providerId: 'chatgpt' },
+      { providerId: 'gemini', accountIndex: 1 },
+    ];
+
+    // 1) Toggling off unrelated provider `kimi` (no providerOrder passed) must NOT regroup slots
+    expect(
+      syncSlotsWithSettingsChange({
+        currentSlots: interleaved,
+        enabledProviders: ['gemini', 'chatgpt', 'claude', 'deepseek'],
+        isKnownId: (id) => known.has(id),
+      })
+    ).toEqual(interleaved);
+
+    // 2) Reordering unrelated providers (`deepseek` before `claude`) must NOT regroup slots
+    expect(
+      syncSlotsWithSettingsChange({
+        currentSlots: interleaved,
+        enabledProviders: ['gemini', 'chatgpt', 'deepseek', 'claude'],
+        previousProviderOrder: ['gemini', 'chatgpt', 'claude', 'deepseek'],
+        providerOrder: ['gemini', 'chatgpt', 'deepseek', 'claude'],
+        isKnownId: (id) => known.has(id),
+      })
+    ).toEqual(interleaved);
+
+    // 3) Reordering open providers (`chatgpt` before `gemini`) re-sorts while keeping Gemini /u/0 before /u/1
+    expect(
+      syncSlotsWithSettingsChange({
+        currentSlots: interleaved,
+        enabledProviders: ['chatgpt', 'gemini', 'claude'],
+        previousProviderOrder: ['gemini', 'chatgpt', 'claude'],
+        providerOrder: ['chatgpt', 'gemini', 'claude'],
+        isKnownId: (id) => known.has(id),
+      })
+    ).toEqual([
+      { providerId: 'chatgpt' },
+      { providerId: 'gemini', accountIndex: 0 },
+      { providerId: 'gemini', accountIndex: 1 },
+    ]);
+  });
+
+  it('reports exact resolution source in resolveInitialPanelSlotsWithSource so explicit default Gemini slots are distinguished from fallbacks (P1-2)', () => {
+    const available = ['chatgpt', 'claude', 'gemini'];
+
+    expect(
+      resolveInitialPanelSlotsWithSource({
+        multiPanelSlots: [{ providerId: 'gemini' }, { providerId: 'gemini', accountIndex: 1 }],
+        providerOrder: ['chatgpt', 'claude'],
+        enabledProviders: ['chatgpt', 'claude', 'gemini'],
+        legacyMultiPanelProviders: null,
+        availableProviderIds: available,
+        defaultProviderIds: ['chatgpt'],
+        maxCount: 3,
+      })
+    ).toEqual({
+      slots: [{ providerId: 'gemini' }, { providerId: 'gemini', accountIndex: 1 }],
+      source: 'slots',
+    });
+
+    expect(
+      resolveInitialPanelSlotsWithSource({
+        multiPanelSlots: null,
+        providerOrder: ['gemini', 'chatgpt'],
+        enabledProviders: ['gemini', 'chatgpt'],
+        legacyMultiPanelProviders: null,
+        availableProviderIds: available,
+        defaultProviderIds: ['chatgpt'],
+        maxCount: 2,
+      })
+    ).toEqual({
+      slots: [{ providerId: 'gemini' }, { providerId: 'chatgpt' }],
+      source: 'providerOrder',
+    });
+
+    expect(
+      resolveInitialPanelSlotsWithSource({
+        multiPanelSlots: null,
+        providerOrder: null,
+        enabledProviders: ['gemini'],
+        legacyMultiPanelProviders: null,
+        availableProviderIds: available,
+        defaultProviderIds: ['chatgpt'],
+        maxCount: 2,
+      })
+    ).toEqual({
+      slots: [{ providerId: 'gemini' }],
+      source: 'enabledProviders',
+    });
+
+    expect(
+      resolveInitialPanelSlotsWithSource({
+        multiPanelSlots: null,
+        providerOrder: null,
+        enabledProviders: null,
+        legacyMultiPanelProviders: ['gemini'],
+        availableProviderIds: available,
+        defaultProviderIds: ['chatgpt'],
+        maxCount: 2,
+      })
+    ).toEqual({
+      slots: [{ providerId: 'gemini' }],
+      source: 'legacy',
+    });
+
+    expect(
+      resolveInitialPanelSlotsWithSource({
+        multiPanelSlots: null,
+        providerOrder: null,
+        enabledProviders: null,
+        legacyMultiPanelProviders: null,
+        availableProviderIds: available,
+        defaultProviderIds: ['gemini'],
+        maxCount: 2,
+      })
+    ).toEqual({
+      slots: [{ providerId: 'gemini' }],
+      source: 'defaults',
+    });
   });
 
   it('resolves initial panel slots with strict priority: multiPanelSlots -> providerOrder -> enabledProviders -> legacy -> defaults', () => {

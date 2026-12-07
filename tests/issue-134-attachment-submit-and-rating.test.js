@@ -578,6 +578,12 @@ describe('Issue #134 attachment Fill -> Submit state, partial recovery, per-pane
     expect(sendBtn.dataset.pendingSubmit).toBe('true');
     expect(sendBtn.dataset.readyCount).toBe('1');
     expect(sendBtn.querySelector('.btn-text').textContent).toBe('Submit (1/2)');
+    // P2-3: Reloaded panel has no outcome, so status must show clean partial fill
+    // without wiping draft/attachments and with retry state cleared.
+    expect(document.getElementById('send-status').textContent).toBe('Filled 1/2');
+    expect(fillBtn.dataset.retryFailed).toBe('false');
+    expect(input.value).toBe('Check reload plus retry failed');
+    expect(document.querySelectorAll('.image-preview-item')).toHaveLength(1);
 
     // Step 4: Clicking Submit must send TRIGGER_SEND ONLY to Kimi, never to reloaded DeepSeek
     deepseek.fakeWindow.postMessage.mockClear();

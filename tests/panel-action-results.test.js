@@ -307,7 +307,7 @@ describe('fill retry state & stale ID cleanup', () => {
     expect(shouldClearFillPayload(completedRetry)).toBe(true);
   });
 
-  it('never counts panels without an explicit ok outcome as succeeded (P2-R1)', () => {
+  it('never counts panels without an explicit ok outcome as succeeded or allSucceeded (P2-R1 / P2-3)', () => {
     const summary = summarizeFillResults(
       [{ id: 'panel-a' }, { id: 'panel-b' }],
       [{ ok: true, panelId: 'panel-b' }],
@@ -316,7 +316,30 @@ describe('fill retry state & stale ID cleanup', () => {
     expect([...summary.succeededPanelIds]).toEqual(['panel-b']);
     expect(summary.successfulCount).toBe(1);
     expect(summary.failedCount).toBe(0);
-    expect(summary.allSucceeded).toBe(true);
+    expect(summary.allSucceeded).toBe(false);
+    expect(shouldClearFillPayload(summary, { hasText: true })).toBe(false);
+
+    // 3 active panels with only 2 resolved outcomes -> allSucceeded must be false
+    const incomplete3 = summarizeFillResults(
+      [{ id: 'panel-a' }, { id: 'panel-b' }, { id: 'panel-c' }],
+      [{ ok: true, panelId: 'panel-a' }, { ok: true, panelId: 'panel-b' }]
+    );
+    expect(incomplete3.successfulCount).toBe(2);
+    expect(incomplete3.failedCount).toBe(0);
+    expect(incomplete3.allSucceeded).toBe(false);
+    expect(shouldClearFillPayload(incomplete3, { hasText: true })).toBe(false);
+
+    // Once all 3 panels have ok/skipped outcomes -> allSucceeded is true
+    const complete3 = summarizeFillResults(
+      [{ id: 'panel-a' }, { id: 'panel-b' }, { id: 'panel-c' }],
+      [
+        { ok: true, panelId: 'panel-a' },
+        { ok: true, panelId: 'panel-b' },
+        { ok: true, skipped: true, panelId: 'panel-c', reason: 'unsupported' },
+      ]
+    );
+    expect(complete3.allSucceeded).toBe(true);
+    expect(shouldClearFillPayload(complete3, { hasText: true })).toBe(true);
   });
 
   it('resets retry targeting when no failed IDs remain', () => {
