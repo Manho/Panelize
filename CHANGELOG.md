@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0 - 2026-12-08
+- Add in-window panel management in Multi-Panel: lossless drag-and-drop panel reordering via Element.prototype.moveBefore() (preserving live iframes and Custom API turns), session-only panel Mute/Exclude from Send All/Fill/Share, and zero-reload single-panel Maximize overlay with one-click Restore (#133).
+- Unify Multi-Panel slot persistence under multiPanelSlots in chrome.storage.sync (bidirectionally synced with providerOrder and Settings edits), refresh Multi-Panel toolbar/header tokens to match Settings Studio, extend Gemini multi-account options to /u/0-9 (#132), and route Microsoft Edge Add-ons rating links via runtime ID.
+- Align PRIVACY.md maintainer attribution and CHIPS cookie/store-build network disclosures, and add Microsoft Edge Add-ons installation links across README.md, README.zh-CN.md, and README.ja.md (#143).
+
 ## 2.3.5 - 2026-12-07
 - Make attachment Fill-to-Submit explicit and recoverable in Multi-Panel: switch the primary button to Submit / Submit (N/M) with a persistent upload-verification hint, allow submitting cleanly filled panels on partial failure, add two-step Clear and Retry Failed recovery, and use real per-panel submit acknowledgements without false Enter-key ACKs on disabled slow-upload send buttons (#134).
 - Fix the rating prompt counter missing successful attachment submissions, make rating prompt copy store-neutral across all 10 locales, and route review links strictly by extension runtime ID for dual-store readiness.
