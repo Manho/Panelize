@@ -1,6 +1,6 @@
 # Privacy Policy for Panelize
 
-**Last Updated: November 12, 2026**
+**Last Updated: December 8, 2026**
 
 ## Overview
 
@@ -89,9 +89,11 @@ Provider websites use your existing browser session cookies when they load insid
 
 Panelize also preserves your existing Grok cookie consent choices by setting the `OptanonAlertBoxClosed` and `OptanonConsent` cookies to `SameSite=None; Secure`, allowing Grok to read and save those choices inside its embedded panel. This happens only when you open Grok in the Multi-Panel page. This preserves the choice you make in Grok's cookie controls and does not automatically accept cookies on your behalf.
 
+For ChatGLM (`https://chatglm.cn`, when enabled) and user-added HTTPS Custom Web AI sites, Panelize also uses the `cookies` API locally to mirror existing unpartitioned top-level non-HttpOnly cookies one-way into the extension's isolated CHIPS partition (`chrome-extension://<extension-id>`) so embedded panels remain signed in under Chromium's storage partitioning. Mirroring is strictly one-way (partitioned panel cookie events and `HttpOnly` cookies are ignored), mirrored cookies are cleaned up when you remove or revoke a site, and cookie values are never sent to Panelize-operated servers or unrelated third parties.
+
 ### Update Checks
 
-Panelize can check for updates by requesting version information from GitHub (api.github.com and raw.githubusercontent.com). These requests are made only to GitHub and do not include your prompts, settings, or any content you send to AI providers.
+Chrome Web Store and Microsoft Edge Add-ons installs do not perform GitHub update checks. On non-store (unpacked or manually installed) builds, opening Settings checks `api.github.com` for newer releases on GitHub. These requests are made only to GitHub and do not include your prompts, settings, or any content you send to AI providers.
 
 ### UI Assets
 
@@ -163,12 +165,14 @@ Panelize requests the following Chrome extension permissions:
 | Permission | Purpose |
 |------------|---------|
 | `storage` | Store your prompts and settings locally |
-| `cookies` | Attach existing `grok.com` session cookies to Grok's embedded WebSocket connections and preserve your Grok cookie consent choices inside Panelize |
+| `cookies` | Attach existing `grok.com` session cookies to Grok's embedded WebSocket connections, preserve your Grok cookie consent choices inside Panelize, and mirror top-level non-HttpOnly cookies one-way into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS Custom Web AI sites |
 | `contextMenus` | Add "Send to Panelize" option when right-clicking |
-| `declarativeNetRequest` | Allow AI provider websites to load in embedded panels (bypass X-Frame-Options) and omit the `chrome-extension://` `Origin` header on extension-initiated Custom API requests so strict local servers (such as Ollama) accept authorized requests |
+| `activeTab` | Capture the active Panelize tab locally when you click Share to stitch a comparison image, and access current tab context when triggered via the context menu |
+| `scripting` | Run on-demand context-menu text extraction and inject prompt-sending scripts into user-approved Custom Web AI origins |
+| `declarativeNetRequest` | Allow AI provider websites to load in embedded panels (remove frame-blocking headers, scoped to Panelize's own pages via `topDomains` on Chrome 145+) and omit the `chrome-extension://` `Origin` header on extension-initiated Custom API requests so strict local servers (such as Ollama) accept authorized requests |
 | `declarativeNetRequestWithHostAccess` | Apply header modifications only for authorized AI provider domains and user-approved custom origins |
-| Host permissions | Access the built-in AI provider websites and check for updates on GitHub |
-| Optional host permissions | Access optional built-in providers, Custom Web AI sites, and Custom API endpoints only after you add/enable them and approve Chrome's origin-specific permission prompt |
+| Host permissions | Access the built-in AI provider websites and check for updates on GitHub (non-store builds only) |
+| Optional host permissions | Access optional built-in providers, Custom Web AI sites, and Custom API endpoints only after you add/enable them and approve the browser's origin-specific permission prompt |
 
 **None of these permissions are used to collect, transmit, or share your data with external parties.**
 
@@ -195,7 +199,7 @@ This allows you to:
 If you have questions or concerns about this privacy policy or how Panelize handles data:
 
 - **GitHub Issues:** https://github.com/Manho/Panelize/issues
-- **Project Maintainer:** [Xiaolai](https://github.com/xiaolai)
+- **Project Maintainer:** [Wenhao](https://github.com/Manho)
 
 ---
 
@@ -224,13 +228,13 @@ If you are a California resident:
 - Use local browser storage to remember your preferences
 - Temporarily process selected text or page content on-device when you use the context menu
 - Load AI provider websites inside embedded panels
-- Check for updates on GitHub
+- Check for updates on GitHub (non-store builds only)
 
 ❌ **What we don't do:**
 - Send your prompts or settings to Panelize servers
 - Track your usage or behavior
 - Sell or share your data with third parties
-- Access your AI conversations
+- Collect, store on disk, or upload your AI conversations
 - Require account creation or personal information
 
 **Your privacy is protected because all data stays on your device, under your control.**

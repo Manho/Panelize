@@ -22,11 +22,12 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
   <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
-  <img src="https://img.shields.io/badge/Edge-supported-0078D7.svg" alt="Edge">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/badge/Add%20to%20Chrome%20%E2%80%94%20it%27s%20free-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Add to Chrome — it's free"></a>
+  <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Add%20to%20Edge%20%E2%80%94%20it%27s%20free-0078D7?style=for-the-badge" alt="Add to Edge — it's free"></a>
 </p>
 
 <p align="center">
@@ -151,7 +152,13 @@ Add in **Settings → Add custom AI** (or click **Add custom AI / More providers
 2. Click **"Add to Chrome"**
 3. Done! Press `Cmd/Ctrl + Shift + E` to open Panelize
 
-> **Browser support:** Panelize officially supports Chromium-based browsers (Chrome, Microsoft Edge, Brave, Arc) and can be installed directly from the Chrome Web Store. A Firefox build is not currently maintained.
+### Microsoft Edge Add-ons
+
+1. Visit the [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak) page
+2. Click **"Get"**
+3. Done! Press `Cmd/Ctrl + Shift + E` to open Panelize
+
+> **Browser support:** Panelize officially supports Chrome and Microsoft Edge via the Chrome Web Store and Microsoft Edge Add-ons, and works in other Chromium-based browsers (such as Brave and Arc) via the Chrome Web Store. A Firefox build is not currently maintained.
 
 <details>
 <summary><strong>Manual Installation (for developers)</strong></summary>
