@@ -3,7 +3,7 @@
     "message": "Panelize - 여러 AI 챗봇을 나란히 비교"
   },
   "extensionDescription": {
-    "message": "여러 AI 챗봇에 한 번에 질문하고 답변을 나란히 비교하세요. 기존 로그인으로 무료·API 키 불필요, 맞춤 AI 사이트·API 추가 지원."
+    "message": "여러 AI 챗봇에 한 번에 질문하고 답변을 나란히 비교하세요. 기존 로그인으로 무료·오픈소스·API 키 불필요, 맞춤 AI 사이트·API 추가 지원."
   },
   "commandOpenSidebar": {
     "message": "기본 제공자로 Panelize 열기"

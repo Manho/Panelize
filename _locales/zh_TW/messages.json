@@ -3,7 +3,7 @@
     "message": "Panelize - 多個 AI 並排比較"
   },
   "extensionDescription": {
-    "message": "一次提問，並排比較多個AI聊天助手。內建平台直連自有帳號、免費免API Key，並支援新增自訂AI網站與API介面。"
+    "message": "一次提問，並排比較多個AI聊天助手。內建平台直連自有帳號、免費開源、免API Key，並支援新增自訂AI網站與API介面。"
   },
   "commandOpenSidebar": {
     "message": "開啟 Panelize"
