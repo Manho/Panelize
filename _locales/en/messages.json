@@ -3,7 +3,7 @@
     "message": "Panelize - Compare AI Chatbots Side by Side"
   },
   "extensionDescription": {
-    "message": "Compare AI chatbots side by side with your existing logins. Free, no API keys needed. You can also add custom AI sites and APIs."
+    "message": "Ask multiple AI chatbots at once and compare answers using your logins. Free, open source, no API keys. Add custom AI sites & APIs."
   },
   "commandOpenSidebar": {
     "message": "Open Panelize"

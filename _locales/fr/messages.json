@@ -3,7 +3,7 @@
     "message": "Panelize - Comparez les chatbots IA côte à côte"
   },
   "extensionDescription": {
-    "message": "Comparez plusieurs chatbots IA côte à côte avec vos comptes : gratuit, sans clé API. Ajoutez aussi vos sites et API IA."
+    "message": "Interrogez plusieurs chatbots IA à la fois via vos comptes et comparez. Gratuit, open source, sans clé API. Ajoutez vos sites & API."
   },
   "commandOpenSidebar": {
     "message": "Ouvrir Panelize avec le fournisseur par défaut"

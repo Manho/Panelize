@@ -3,7 +3,7 @@
     "message": "Panelize - 複数の AI チャットを並べて比較"
   },
   "extensionDescription": {
-    "message": "複数の AI チャットに一度に質問し回答を並べて比較。既存ログインで無料・API キー不要。任意の AI サイトや API も追加可能。"
+    "message": "複数の AI チャットに一度に質問し回答を並べて比較。既存ログインで無料・オープンソース・API キー不要。任意の AI サイトや API も追加可能。"
   },
   "commandOpenSidebar": {
     "message": "デフォルトプロバイダーで Panelize を開く"
