@@ -7,6 +7,7 @@ import {
 import { getGoogleProviderUrl, normalizeGoogleProviderMode } from './google-mode.js';
 import { getProviderDescriptor } from './provider-registry.js';
 
+const QWEN_CN_NON_CONVERSATION_IDS = new Set(['new', 'new-chat', 'guest']);
 const QWEN_GLOBAL_NON_CONVERSATION_IDS = new Set(['new-chat', 'new-branch', 'guest']);
 const AISTUDIO_NON_CONVERSATION_IDS = new Set(['new_chat', 'new_multiturn', 'new_chunk']);
 
@@ -220,7 +221,7 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
   }
 
   const url = parseHttpUrl(rawUrl);
-  if (!url || !hasAllowedProviderHost(providerId, url)) {
+  if (!url || !hasAllowedProviderHost(providerId, url) || hasSensitiveUrlCredentials(url)) {
     return false;
   }
 
@@ -243,9 +244,13 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       return isGenericPath(url, ['/', '/webhp', '/search']);
     case 'doubao':
       return url.pathname.startsWith('/chat/') && url.pathname !== '/chat/';
-    case 'qwen-cn':
-      // Qwen China does not expose a verified stable conversation URL.
-      return false;
+    case 'qwen-cn': {
+      const conversationMatch = url.pathname.match(/^\/chat\/([^/]+)\/?$/);
+      return Boolean(
+        conversationMatch &&
+        !QWEN_CN_NON_CONVERSATION_IDS.has(conversationMatch[1].toLowerCase())
+      );
+    }
     case 'qwen-global': {
       const conversationMatch = url.pathname.match(/^\/c\/([^/]+)\/?$/);
       return Boolean(
@@ -254,7 +259,10 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       );
     }
     case 'chatglm':
-      return url.pathname === '/main/alltoolsdetail' && Boolean(url.searchParams.get('cid'));
+      return (
+        (url.pathname === '/main/alltoolsdetail' && Boolean(url.searchParams.get('cid'))) ||
+        /^\/chat\/[^/]+\/[^/]+\/?$/.test(url.pathname)
+      );
     case 'zai-global':
       return /^\/c\/[^/]+\/?$/.test(url.pathname);
     case 'yuanbao':
