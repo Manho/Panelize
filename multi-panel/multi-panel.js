@@ -1377,8 +1377,17 @@ function getPanelOpenLink(panel, liveUrl) {
   return url ? { url, isCurrent: isProviderCurrentUrl(panel.providerId, liveUrl) } : null;
 }
 
+// Copy actions wait on frames, so a slow one could finish after a newer
+// one and overwrite its clipboard text. Only the latest copy writes.
+let latestCopyLinkOpId = 0;
+
 async function copyPanelLink(panel) {
-  const link = getPanelOpenLink(panel, await queryPanelLocation(panel));
+  const opId = ++latestCopyLinkOpId;
+  const liveUrl = await queryPanelLocation(panel);
+  if (opId !== latestCopyLinkOpId) {
+    return;
+  }
+  const link = getPanelOpenLink(panel, liveUrl);
   if (!link) {
     return;
   }
@@ -1386,7 +1395,12 @@ async function copyPanelLink(panel) {
     await navigator.clipboard.writeText(link.url);
   } catch (error) {
     console.warn('[Multi-Panel] Failed to copy panel link:', error);
-    showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    if (opId === latestCopyLinkOpId) {
+      showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    }
+    return;
+  }
+  if (opId !== latestCopyLinkOpId) {
     return;
   }
   showToast(link.isCurrent
@@ -1398,6 +1412,7 @@ async function copyPanelLink(panel) {
 }
 
 async function copyAllPanelLinks() {
+  const opId = ++latestCopyLinkOpId;
   const activePanels = getActivePanels();
   // Custom API panels are extension pages with no web page to link to.
   const linkPanels = activePanels.filter(
@@ -1409,6 +1424,9 @@ async function copyAllPanelLinks() {
   }
 
   const liveUrls = await Promise.all(linkPanels.map((panel) => queryPanelLocation(panel)));
+  if (opId !== latestCopyLinkOpId) {
+    return;
+  }
   const entries = [];
   let homeLinkCount = 0;
   linkPanels.forEach((panel, index) => {
@@ -1436,7 +1454,12 @@ async function copyAllPanelLinks() {
     await navigator.clipboard.writeText(formatPanelLinksText(entries));
   } catch (error) {
     console.warn('[Multi-Panel] Failed to copy panel links:', error);
-    showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    if (opId === latestCopyLinkOpId) {
+      showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    }
+    return;
+  }
+  if (opId !== latestCopyLinkOpId) {
     return;
   }
   const skippedCount = activePanels.length - entries.length;
@@ -2202,9 +2225,15 @@ function handleProviderStatusMessage(event) {
       if (!isProviderAllowedUrl(panel.providerId, data.url)) {
         return;
       }
+      // A reply to PANELIZE_GET_LOCATION counts only while its query is
+      // still waiting; a late one (after the timeout) must not overwrite a
+      // newer passive report. Passive reports carry no requestId.
+      if (data.requestId && pendingPanelLocationQueries.get(data.requestId)?.panel !== panel) {
+        return;
+      }
       panel.lastReportedAllowedUrl = data.url;
       panel.currentUrl = isProviderCurrentUrl(panel.providerId, data.url) ? data.url : null;
-      if (pendingPanelLocationQueries.get(data.requestId)?.panel === panel) {
+      if (data.requestId) {
         pendingPanelLocationQueries.get(data.requestId).settle();
       }
       if (isGeminiProvider(panel.providerId)) {

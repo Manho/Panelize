@@ -141,6 +141,43 @@ describe('panel links (issue #186)', () => {
     expect(getProviderOpenUrl(getProviderById('custom-a1a2a3a4a5'), descriptor.url)).toBe('');
   });
 
+  it('never treats a Custom Web URL carrying credentials or an OAuth result as a chat link', () => {
+    const descriptor = toCustomProviderDescriptor({
+      id: 'custom-b1b2b3b4b5',
+      kind: 'web',
+      name: 'Team WebUI',
+      url: 'https://webui.example.com/chat',
+      frameRuleId: 10001,
+      createdAt: 1700000000000,
+    });
+    setCustomProviderDescriptors([descriptor]);
+    const provider = getProviderById('custom-b1b2b3b4b5');
+    const homeUrl = 'https://webui.example.com/chat';
+
+    // Positive control: a plain same-origin chat URL is still the live link.
+    const chatUrl = 'https://webui.example.com/c/7f3a?model=llama&tab=2#reply-9';
+    expect(isProviderCurrentUrl(provider.id, chatUrl)).toBe(true);
+    expect(getProviderOpenUrl(provider, chatUrl)).toBe(chatUrl);
+
+    const sensitiveUrls = [
+      'https://webui.example.com/oauth/callback#access_token=DEMO&token_type=bearer',
+      'https://webui.example.com/oauth/callback#id_token=DEMO',
+      'https://webui.example.com/oauth/callback?code=abc&state=xyz',
+      'https://webui.example.com/auth?token=xyz',
+      'https://webui.example.com/auth?Access_Token=xyz',
+      'https://webui.example.com/auth?refresh_token=r1',
+      'https://webui.example.com/c/1?api_key=k1',
+      'https://webui.example.com/c/1?secret=s1',
+      'https://webui.example.com/login?username=alice&password=hunter2',
+      'https://webui.example.com/#/oauth/callback?code=abc',
+      'https://alice:hunter2@webui.example.com/c/1',
+    ];
+    for (const url of sensitiveUrls) {
+      expect(isProviderCurrentUrl(provider.id, url), url).toBe(false);
+      expect(getProviderOpenUrl(provider, url), url).toBe(homeUrl);
+    }
+  });
+
   it('writes one "Name: url" line per panel', () => {
     expect(formatPanelLinksText([
       { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },

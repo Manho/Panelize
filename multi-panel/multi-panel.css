@@ -1135,6 +1135,15 @@ body {
   }
 }
 
+/* A muted custom-provider header also shows the Muted badge; just above the
+   300px rule the copy button would squeeze the origin badge to its padding.
+   328px = the 300px rule + the button's 24px + its 4px gap. */
+@container (max-width: 328px) {
+  .panel-item.is-muted[data-custom-provider="true"] .panel-header-right .copy-panel-link-btn {
+    display: none;
+  }
+}
+
 @container (max-width: 180px) {
   .panel-header {
     padding-inline: 4px;

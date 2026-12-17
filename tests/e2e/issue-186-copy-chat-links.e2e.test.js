@@ -5,6 +5,7 @@ import {
   getTabUrls,
   launchExtension,
   openMultiPanel,
+  startFixtureServer,
 } from './extension-harness.js';
 
 const PROVIDER_HOSTS = {
@@ -50,13 +51,28 @@ test.describe('Issue #186 copy chat links E2E', () => {
 
   let extension;
   let extensionCopy;
+  let customWebFixture;
+  let customWebRecord;
   let page;
   const runtimeErrors = [];
 
   test.beforeAll(async () => {
-    // Test-only copy: grants the Custom API endpoint like the user would at add time.
+    customWebFixture = await startFixtureServer((_request, response) => {
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.end(renderProviderPage('custom-web'));
+    });
+    const customWebOrigin = `http://127.0.0.1:${customWebFixture.port}`;
+    customWebRecord = {
+      id: 'custom-e186e186e2',
+      kind: 'web',
+      name: 'My Very Long Self-Hosted Custom WebUI AI',
+      url: `${customWebOrigin}/chat`,
+      frameRuleId: 10187,
+      createdAt: 1700000000000,
+    };
+    // Test-only copy: grants the Custom API and Custom Web origins like the user would at add time.
     extensionCopy = await createPatchedExtensionCopy((manifest) => {
-      manifest.host_permissions.push('http://127.0.0.1/*');
+      manifest.host_permissions.push('http://127.0.0.1/*', `${customWebOrigin}/*`);
     });
     extension = await launchExtension({
       extensionPath: extensionCopy.extensionPath,
@@ -78,14 +94,15 @@ test.describe('Issue #186 copy chat links E2E', () => {
       }
     });
     extension.context.on('weberror', (error) => runtimeErrors.push(`pageerror: ${error.error().message}`));
-    await extension.serviceWorker.evaluate(async (record) => {
-      await chrome.storage.local.set({ customProviders: [record] });
-    }, CUSTOM_API_RECORD);
+    await extension.serviceWorker.evaluate(async (records) => {
+      await chrome.storage.local.set({ customProviders: records });
+    }, [CUSTOM_API_RECORD, customWebRecord]);
   });
 
   test.afterAll(async () => {
     await extension?.close();
     await extensionCopy?.cleanup();
+    await customWebFixture?.close();
   });
 
   function providerFrame(providerId) {
@@ -181,6 +198,61 @@ test.describe('Issue #186 copy chat links E2E', () => {
     await expect(page.locator('.panelize-toast').last()).toHaveText(
       'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
     );
+
+    expect(runtimeErrors).toEqual([]);
+  });
+
+  test('a muted Custom Web panel just above 300px keeps room for its origin badge', async () => {
+    page = await openMultiPanel(extension, {
+      providers: [customWebRecord.id, 'chatgpt'],
+      layout: '1x2',
+    });
+    const customPanel = page.locator('#panel-grid .panel-item[data-custom-provider="true"]');
+    await expect(customPanel).toHaveCount(1);
+    await customPanel.locator('.mute-panel-btn').click();
+    await expect(customPanel).toHaveClass(/is-muted/);
+
+    async function measureHeader(width) {
+      await customPanel.evaluate((el, w) => {
+        el.style.flex = 'none';
+        el.style.width = `${w}px`;
+      }, width);
+      return customPanel.evaluate((el) => {
+        const header = el.querySelector('.panel-header');
+        const shown = (selector) => {
+          const node = el.querySelector(selector);
+          return Boolean(node) && getComputedStyle(node).display !== 'none';
+        };
+        return {
+          headerOverflows: header.scrollWidth > header.clientWidth,
+          badgeWidth: el.querySelector('.panel-origin-badge').getBoundingClientRect().width,
+          copyShown: shown('.copy-panel-link-btn'),
+          openWidth: el.querySelector('.open-provider-top-level-btn').getBoundingClientRect().width,
+          refreshWidth: el.querySelector('.refresh-panel-btn').getBoundingClientRect().width,
+        };
+      });
+    }
+
+    // Panel widths 303-330px are header container widths 301-328px: the
+    // 28px copy button would leave the origin badge too little room there.
+    for (const width of [304, 310, 316, 322, 326, 330]) {
+      const metrics = await measureHeader(width);
+      expect(metrics.copyShown, `${width}px`).toBe(false);
+      expect(metrics.headerOverflows, `${width}px`).toBe(false);
+      expect(metrics.badgeWidth, `${width}px`).toBeGreaterThanOrEqual(36);
+      expect(metrics.openWidth, `${width}px`).toBeGreaterThanOrEqual(24);
+      expect(metrics.refreshWidth, `${width}px`).toBeGreaterThanOrEqual(24);
+    }
+
+    // Wider, or unmuted, the copy button is back.
+    const wider = await measureHeader(332);
+    expect(wider.copyShown).toBe(true);
+    expect(wider.badgeWidth).toBeGreaterThanOrEqual(36);
+    await customPanel.locator('.mute-panel-btn').click();
+    await expect(customPanel).not.toHaveClass(/is-muted/);
+    const unmuted = await measureHeader(310);
+    expect(unmuted.copyShown).toBe(true);
+    expect(unmuted.headerOverflows).toBe(false);
 
     expect(runtimeErrors).toEqual([]);
   });

@@ -964,6 +964,62 @@ describe('characterization: multi-panel provider predicates, special cases, and 
       ));
     });
 
+    it('drops a PANELIZE_PROVIDER_LOCATION reply that arrives after its query timed out', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+      reportLocation(chatgpt, 'https://chatgpt.com/c/cached-1');
+      let lateReplyDelivered = false;
+      chatgpt.fakeWindow.postMessage.mockImplementation((message, targetOrigin) => {
+        if (message?.type !== 'PANELIZE_GET_LOCATION' || targetOrigin !== 'https://chatgpt.com') return;
+        setTimeout(() => {
+          window.dispatchEvent(new MessageEvent('message', {
+            data: {
+              type: 'PANELIZE_PROVIDER_LOCATION',
+              requestId: message.requestId,
+              provider: 'chatgpt',
+              url: 'https://chatgpt.com/c/late-reply',
+              context: 'multi-panel-provider-status',
+            },
+            source: chatgpt.fakeWindow,
+            origin: targetOrigin,
+          }));
+          lateReplyDelivered = true;
+        }, 400);
+      });
+
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/c/cached-1'));
+      await vi.waitFor(() => expect(lateReplyDelivered).toBe(true), { timeout: 1000 });
+
+      // The frame goes silent: the next copy falls back to the cache, which
+      // the late reply must not have overwritten.
+      chatgpt.fakeWindow.postMessage.mockImplementation(() => {});
+      writeText.mockClear();
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/c/cached-1');
+    });
+
+    it('a slow Copy all links does not overwrite a later single-panel copy that finished first', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const { chatgpt, claude } = handleByProvider;
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/fast-1');
+      // Claude's frame never answers, so Copy all links waits for its timeout.
+      reportLocation(claude, 'https://claude.ai/chat/0f1e2d3c-aaaa-bbbb-cccc-111122223333');
+
+      document.getElementById('copy-all-links-btn').click();
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/c/fast-1'));
+      await vi.waitFor(() => expect(lastToastText()).toBe('Link copied'));
+      // Well past the 250ms location timeout the older copy-all has settled.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(lastToastText()).toBe('Link copied');
+    });
+
     it('Copy all links explains when no unmuted panel has a link', async () => {
       const writeText = stubClipboard();
       const { handleByProvider } = await bootMultiPanel(['chatgpt']);

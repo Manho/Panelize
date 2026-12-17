@@ -42,6 +42,55 @@ function parseCustomHttpOrHttpsUrl(rawUrl) {
   }
 }
 
+// Query or fragment keys that carry credentials or an OAuth result. A custom
+// web page on its own origin can land on such a URL (an OAuth callback, a
+// magic sign-in link); it is never a chat link to copy or open again.
+const SENSITIVE_URL_PARAM_KEYS = new Set([
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'token',
+  'code',
+  'api_key',
+  'apikey',
+  'secret',
+  'client_secret',
+  'password',
+  'username'
+]);
+
+function hasSensitiveParams(params) {
+  for (const key of params.keys()) {
+    if (SENSITIVE_URL_PARAM_KEYS.has(key.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a URL carries credentials: userinfo, or a sensitive key in its
+ * query, its fragment (`#access_token=...`) or a hash route's own query
+ * (`#/callback?code=...`).
+ * @param {URL} url
+ * @returns {boolean}
+ */
+function hasSensitiveUrlCredentials(url) {
+  if (url.username || url.password || hasSensitiveParams(url.searchParams)) {
+    return true;
+  }
+  const fragment = url.hash.slice(1);
+  if (!fragment) {
+    return false;
+  }
+  const routeQueryStart = fragment.indexOf('?');
+  return (
+    hasSensitiveParams(new URLSearchParams(fragment)) ||
+    (routeQueryStart !== -1 &&
+      hasSensitiveParams(new URLSearchParams(fragment.slice(routeQueryStart + 1))))
+  );
+}
+
 function hasExactCustomProviderOrigin(descriptor, url) {
   return Boolean(descriptor && url && descriptor.frameOrigins.includes(url.origin));
 }
@@ -167,7 +216,7 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       return false;
     }
     const url = parseCustomHttpOrHttpsUrl(rawUrl);
-    return hasExactCustomProviderOrigin(descriptor, url);
+    return hasExactCustomProviderOrigin(descriptor, url) && !hasSensitiveUrlCredentials(url);
   }
 
   const url = parseHttpUrl(rawUrl);
