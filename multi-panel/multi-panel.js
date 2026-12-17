@@ -6567,6 +6567,8 @@ function escapeHtml(text) {
 }
 
 function showToast(message) {
+  document.querySelectorAll('.panelize-toast').forEach((el) => el.remove());
+
   const toast = document.createElement('div');
   toast.className = 'panelize-toast';
   toast.textContent = message;

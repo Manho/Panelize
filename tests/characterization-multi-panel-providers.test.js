@@ -1029,5 +1029,25 @@ describe('characterization: multi-panel provider predicates, special cases, and 
       await vi.waitFor(() => expect(lastToastText()).toBe('No unmuted panel has a web link to copy'));
       expect(writeText).not.toHaveBeenCalled();
     });
+
+    it('replaces any existing toast when consecutive copy actions trigger showToast', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'gemini']);
+      const { chatgpt, gemini } = handleByProvider;
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/live-1');
+      answerLocationQueries(gemini, () => 'https://gemini.google.com/app/live-2');
+
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(document.querySelectorAll('.panelize-toast')).toHaveLength(1));
+      expect(document.querySelector('.panelize-toast').textContent).toBe('Link copied');
+
+      document.getElementById('copy-all-links-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => {
+        const toasts = document.querySelectorAll('.panelize-toast');
+        expect(toasts).toHaveLength(1);
+        expect(toasts[0].textContent).toBe('Panel links copied: 2');
+      });
+    });
   });
 });
