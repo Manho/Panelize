@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "Tutti i pannelli sono esclusi. Riattiva almeno un pannello per condividere uno snapshot."
+  },
+  "copyPanelLinkTitle": {
+    "message": "Copia link della chat"
+  },
+  "copyAllLinksTitle": {
+    "message": "Copia i link delle chat di tutti i pannelli attivi"
+  },
+  "msgPanelLinkCopied": {
+    "message": "Link copiato"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "Questa chat non ha ancora un link proprio (chat nuova o temporanea). È stato copiato il link della pagina iniziale."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "Nessun pannello attivo ha un link web da copiare"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "Link dei pannelli copiati: $1"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1 alla pagina iniziale"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "$1 saltati (senza link web)"
+  },
+  "msgCopyLinkFailed": {
+    "message": "Impossibile copiare il link"
   }
 }

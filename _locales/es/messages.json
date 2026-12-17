@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "Todos los paneles están silenciados. Activa al menos uno para compartir una captura."
+  },
+  "copyPanelLinkTitle": {
+    "message": "Copiar enlace del chat"
+  },
+  "copyAllLinksTitle": {
+    "message": "Copiar los enlaces de chat de todos los paneles no silenciados"
+  },
+  "msgPanelLinkCopied": {
+    "message": "Enlace copiado"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "Este chat aún no tiene enlace propio (chat nuevo o temporal). Se copió el enlace de la página de inicio."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "Ningún panel no silenciado tiene un enlace web para copiar"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "Enlaces de paneles copiados: $1"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1 con la página de inicio"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "$1 omitidos (sin enlace web)"
+  },
+  "msgCopyLinkFailed": {
+    "message": "No se pudo copiar el enlace"
   }
 }

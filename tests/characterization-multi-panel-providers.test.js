@@ -670,10 +670,13 @@ describe('characterization: multi-panel provider predicates, special cases, and 
         })
       );
 
+      // The silent fake frame never answers PANELIZE_GET_LOCATION, so the
+      // click falls back to the cached location after the query times out.
       handleByProvider.aistudio.panelEl.querySelector('.open-provider-top-level-btn').click();
-      expect(chrome.tabs.create).toHaveBeenLastCalledWith({
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenLastCalledWith({
         url: 'https://aistudio.google.com/prompts/new_chat',
-      });
+      }));
+      chrome.tabs.create.mockClear();
 
       // Valid location report from aistudio frame updates currentUrl
       window.dispatchEvent(
@@ -690,9 +693,9 @@ describe('characterization: multi-panel provider predicates, special cases, and 
       );
 
       handleByProvider.aistudio.panelEl.querySelector('.open-provider-top-level-btn').click();
-      expect(chrome.tabs.create).toHaveBeenLastCalledWith({
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenLastCalledWith({
         url: 'https://aistudio.google.com/prompts/1SavedPromptId',
-      });
+      }));
     });
 
     it('keeps send-focus tracking alive past 12s on PANELIZE_PROVIDER_BUSY only for chatgpt and aistudio, and posts PANELIZE_RESTORE_USER_FOCUS to exact origins', async () => {
@@ -794,6 +797,181 @@ describe('characterization: multi-panel provider predicates, special cases, and 
       );
 
       expect(handleByProvider.claude.calls()).toEqual([]);
+    });
+  });
+
+  describe('Issue #186: live panel location, copy chat link and copy all links', () => {
+    const PROVIDER_ORIGIN = {
+      chatgpt: 'https://chatgpt.com',
+      claude: 'https://claude.ai',
+      gemini: 'https://gemini.google.com',
+    };
+
+    /** Makes a fake panel frame answer PANELIZE_GET_LOCATION like the content script. */
+    function answerLocationQueries(handle, getUrl) {
+      handle.fakeWindow.postMessage.mockImplementation((message, targetOrigin) => {
+        if (message?.type !== 'PANELIZE_GET_LOCATION' || targetOrigin !== PROVIDER_ORIGIN[handle.providerId]) {
+          return;
+        }
+        window.dispatchEvent(new MessageEvent('message', {
+          data: {
+            type: 'PANELIZE_PROVIDER_LOCATION',
+            requestId: message.requestId,
+            provider: handle.providerId,
+            url: getUrl(),
+            context: 'multi-panel-provider-status',
+          },
+          source: handle.fakeWindow,
+          origin: targetOrigin,
+        }));
+      });
+    }
+
+    function reportLocation(handle, url) {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          type: 'PANELIZE_PROVIDER_LOCATION',
+          provider: handle.providerId,
+          url,
+          context: 'multi-panel-provider-status',
+        },
+        source: handle.fakeWindow,
+        origin: PROVIDER_ORIGIN[handle.providerId],
+      }));
+    }
+
+    function stubClipboard() {
+      const writeText = vi.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      return writeText;
+    }
+
+    function lastToastText() {
+      return Array.from(document.querySelectorAll('.panelize-toast')).at(-1)?.textContent;
+    }
+
+    it('Open in new tab asks the frame for its live URL with PANELIZE_GET_LOCATION and opens it', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+      // The passive report is stale: the page moved on through its own main-world pushState.
+      reportLocation(chatgpt, 'https://chatgpt.com/');
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/live-123');
+
+      chatgpt.panelEl.querySelector('.open-provider-top-level-btn').click();
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenCalledWith({
+        url: 'https://chatgpt.com/c/live-123',
+      }));
+
+      const queries = chatgpt.calls().filter(([message]) => message?.type === 'PANELIZE_GET_LOCATION');
+      expect(queries.map(([, origin]) => origin)).toEqual(['https://chatgpt.com', 'https://chat.openai.com']);
+      expect(queries[0][0]).toEqual({
+        type: 'PANELIZE_GET_LOCATION',
+        requestId: expect.stringMatching(/^location-/),
+        context: 'multi-panel',
+      });
+    });
+
+    it('falls back to the cached URL when the frame does not answer, and ignores a reply from another panel', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const { chatgpt, claude } = handleByProvider;
+      reportLocation(chatgpt, 'https://chatgpt.com/c/cached-1');
+      // Claude's frame echoes ChatGPT's requestId from its own window: not trusted for ChatGPT.
+      chatgpt.fakeWindow.postMessage.mockImplementation((message) => {
+        if (message?.type !== 'PANELIZE_GET_LOCATION') return;
+        window.dispatchEvent(new MessageEvent('message', {
+          data: {
+            type: 'PANELIZE_PROVIDER_LOCATION',
+            requestId: message.requestId,
+            provider: 'chatgpt',
+            url: 'https://chatgpt.com/c/spoofed',
+            context: 'multi-panel-provider-status',
+          },
+          source: claude.fakeWindow,
+          origin: 'https://claude.ai',
+        }));
+      });
+
+      const startedAt = Date.now();
+      chatgpt.panelEl.querySelector('.open-provider-top-level-btn').click();
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenCalledWith({
+        url: 'https://chatgpt.com/c/cached-1',
+      }));
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(200);
+      expect(chrome.tabs.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('Copy chat link writes the live conversation URL and says the link was copied', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+      const button = chatgpt.panelEl.querySelector('.copy-panel-link-btn');
+      expect(button).not.toBeNull();
+      // Sits right before Open in new tab.
+      expect(button.nextElementSibling?.classList.contains('open-provider-top-level-btn')).toBe(true);
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/abc-123');
+
+      button.click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/c/abc-123'));
+      await vi.waitFor(() => expect(lastToastText()).toBe('Link copied'));
+    });
+
+    it('Copy chat link copies the home page and says so for a new or temporary chat', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/?temporary-chat=true');
+
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/'));
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+      ));
+    });
+
+    it('Copy chat link reports a clipboard failure instead of claiming success', async () => {
+      const writeText = stubClipboard();
+      writeText.mockImplementation(() => Promise.reject(new Error('Document is not focused.')));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      answerLocationQueries(handleByProvider.chatgpt, () => 'https://chatgpt.com/c/abc-123');
+
+      handleByProvider.chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(lastToastText()).toBe("Couldn't copy the link"));
+    });
+
+    it('Copy all links copies one "Name: url" line per unmuted panel and notes home-page fallbacks', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini']);
+      const { chatgpt, claude, gemini } = handleByProvider;
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/live-1');
+      answerLocationQueries(claude, () => 'https://claude.ai/new?incognito');
+      answerLocationQueries(gemini, () => 'https://gemini.google.com/app/muted-chat');
+      gemini.panelEl.querySelector('.mute-panel-btn').click();
+      gemini.clearCalls();
+
+      const button = document.getElementById('copy-all-links-btn');
+      expect(button?.classList.contains('toolbar-btn')).toBe(true);
+      button.click();
+
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0][0]).toBe(
+        'ChatGPT: https://chatgpt.com/c/live-1\nClaude: https://claude.ai/new'
+      );
+      // Muted panels are not queried at all.
+      expect(gemini.calls().filter(([message]) => message?.type === 'PANELIZE_GET_LOCATION')).toHaveLength(0);
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'Panel links copied: 2 · 1 fell back to the home page'
+      ));
+    });
+
+    it('Copy all links explains when no unmuted panel has a link', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      handleByProvider.chatgpt.panelEl.querySelector('.mute-panel-btn').click();
+
+      document.getElementById('copy-all-links-btn').click();
+      await vi.waitFor(() => expect(lastToastText()).toBe('No unmuted panel has a web link to copy'));
+      expect(writeText).not.toHaveBeenCalled();
     });
   });
 });

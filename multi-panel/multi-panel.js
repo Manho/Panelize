@@ -63,6 +63,7 @@ import {
 import {
   getProviderFrameOrigins,
   findMessageSourcePanel,
+  formatPanelLinksText,
   getProviderOpenUrl,
   isProviderAllowedUrl,
   isProviderCurrentUrl
@@ -330,6 +331,7 @@ const PANELIZE_PROVIDER_USER_INTERACTION = 'PANELIZE_PROVIDER_USER_INTERACTION';
 const PANELIZE_TEMP_CHAT_ENABLED = 'PANELIZE_TEMP_CHAT_ENABLED';
 const PANELIZE_TEMP_CHAT_DISABLED = 'PANELIZE_TEMP_CHAT_DISABLED';
 const PANELIZE_PROVIDER_LOCATION = 'PANELIZE_PROVIDER_LOCATION';
+const PANEL_LOCATION_QUERY_TIMEOUT_MS = 250;
 const PANELIZE_PAGE_WIDTH = 'PANELIZE_PAGE_WIDTH';
 const TEMP_CHAT_RETRY_DELAYS = [1200, 2500, 4000];
 const CUSTOM_TEMP_CHAT_RETRY_DELAYS = [150, 800, 2000];
@@ -1147,7 +1149,16 @@ function populatePanelHeaderRight(
 
   const descriptor = getProviderDescriptor(providerId);
   if (descriptor?.topLevelUrl !== null) {
+    const copyLinkLabel = getLocalizedText('copyPanelLinkTitle', 'Copy chat link');
+    const copyLinkBtn = createIconButtonWithMarkup(
+      'copy-panel-link-btn',
+      copyLinkLabel,
+      '<span class="material-symbols-outlined">content_copy</span>'
+    );
+    copyLinkBtn.type = 'button';
+    copyLinkBtn.setAttribute('aria-label', copyLinkLabel);
     children.push(
+      copyLinkBtn,
       createIconButtonWithMarkup(
         'open-provider-top-level-btn',
         getLocalizedText('openProviderTopLevelTitle', 'Open in new tab'),
@@ -1308,6 +1319,147 @@ function reloadPanelIframe(panel, overrideUrl = null, { isRecoveryReload = false
   iframe.src = nextUrl;
 }
 
+const pendingPanelLocationQueries = new Map();
+let panelLocationQueryCounter = 0;
+
+function getCachedPanelLocation(panel) {
+  return panel?.currentUrl || panel?.lastReportedAllowedUrl || null;
+}
+
+/**
+ * Asks a panel's provider page for its live URL. The page's own
+ * pushState/replaceState runs in its main world, out of reach of the content
+ * script's history wrappers, so the cached report can be stale. Resolves
+ * with the cached URL when the frame does not answer in time, so a click
+ * never waits on a frame that is loading, blocked or gone.
+ * @returns {Promise<string | null>} An allowed provider URL, or null.
+ */
+function queryPanelLocation(panel, timeoutMs = PANEL_LOCATION_QUERY_TIMEOUT_MS) {
+  if (!panel?.iframe?.contentWindow) {
+    return Promise.resolve(getCachedPanelLocation(panel));
+  }
+  return new Promise((resolve) => {
+    panelLocationQueryCounter += 1;
+    const requestId = `location-${Date.now()}-${panelLocationQueryCounter}`;
+    const settle = () => {
+      if (!pendingPanelLocationQueries.delete(requestId)) {
+        return;
+      }
+      clearTimeout(timerId);
+      resolve(getCachedPanelLocation(panel));
+    };
+    const timerId = setTimeout(settle, timeoutMs);
+    pendingPanelLocationQueries.set(requestId, { panel, settle });
+    try {
+      postToPanelFrame(panel, {
+        type: 'PANELIZE_GET_LOCATION',
+        requestId,
+        context: 'multi-panel'
+      });
+    } catch {
+      settle();
+    }
+  });
+}
+
+/**
+ * The link to open or copy for a panel, and whether it is the page the
+ * panel is on rather than the provider's home page.
+ */
+function getPanelOpenLink(panel, liveUrl) {
+  const provider = getProviderById(panel?.providerId);
+  if (!provider) {
+    return null;
+  }
+  const url = getProviderOpenUrl(provider, liveUrl, getPanelProviderMode(panel), {
+    geminiAccountIndex: getPanelGeminiAccountIndex(panel)
+  });
+  return url ? { url, isCurrent: isProviderCurrentUrl(panel.providerId, liveUrl) } : null;
+}
+
+async function copyPanelLink(panel) {
+  const link = getPanelOpenLink(panel, await queryPanelLocation(panel));
+  if (!link) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(link.url);
+  } catch (error) {
+    console.warn('[Multi-Panel] Failed to copy panel link:', error);
+    showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    return;
+  }
+  showToast(link.isCurrent
+    ? getLocalizedText('msgPanelLinkCopied', 'Link copied')
+    : getLocalizedText(
+      'msgPanelHomeLinkCopied',
+      'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+    ));
+}
+
+async function copyAllPanelLinks() {
+  const activePanels = getActivePanels();
+  // Custom API panels are extension pages with no web page to link to.
+  const linkPanels = activePanels.filter(
+    (panel) => getProviderDescriptor(panel.providerId)?.topLevelUrl !== null
+  );
+  if (linkPanels.length === 0) {
+    showToast(getLocalizedText('msgNoPanelLinksToCopy', 'No unmuted panel has a web link to copy'));
+    return;
+  }
+
+  const liveUrls = await Promise.all(linkPanels.map((panel) => queryPanelLocation(panel)));
+  const entries = [];
+  let homeLinkCount = 0;
+  linkPanels.forEach((panel, index) => {
+    const link = getPanelOpenLink(panel, liveUrls[index]);
+    if (!link) {
+      return;
+    }
+    if (!link.isCurrent) {
+      homeLinkCount += 1;
+    }
+    entries.push({
+      name: getProviderById(panel.providerId)?.name || panel.providerId,
+      accountLabel: isGeminiProvider(panel.providerId)
+        ? getGeminiAccountOptionLabel(getPanelGeminiAccountIndex(panel))
+        : null,
+      url: link.url
+    });
+  });
+  if (entries.length === 0) {
+    showToast(getLocalizedText('msgNoPanelLinksToCopy', 'No unmuted panel has a web link to copy'));
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(formatPanelLinksText(entries));
+  } catch (error) {
+    console.warn('[Multi-Panel] Failed to copy panel links:', error);
+    showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    return;
+  }
+  const skippedCount = activePanels.length - entries.length;
+  const toastParts = [
+    getLocalizedText('msgAllPanelLinksCopied', 'Panel links copied: $1', [String(entries.length)])
+  ];
+  if (homeLinkCount > 0) {
+    toastParts.push(getLocalizedText(
+      'msgPanelLinksHomeNote',
+      '$1 fell back to the home page',
+      [String(homeLinkCount)]
+    ));
+  }
+  if (skippedCount > 0) {
+    toastParts.push(getLocalizedText(
+      'msgPanelLinksSkippedNote',
+      '$1 skipped (no web link)',
+      [String(skippedCount)]
+    ));
+  }
+  showToast(toastParts.join(' · '));
+}
+
 async function openProviderTopLevel(panel) {
   const provider = getProviderById(panel?.providerId);
   if (!provider) {
@@ -1316,7 +1468,7 @@ async function openProviderTopLevel(panel) {
 
   const url = getProviderOpenUrl(
     provider,
-    panel.currentUrl || panel.lastReportedAllowedUrl || null,
+    await queryPanelLocation(panel),
     getPanelProviderMode(panel),
     {
       geminiAccountIndex: getPanelGeminiAccountIndex(panel)
@@ -1353,6 +1505,13 @@ function bindPanelHeaderActions(panelId) {
   if (maximizeBtn) {
     maximizeBtn.addEventListener('click', () => {
       toggleMaximizePanel(panelId);
+    });
+  }
+
+  const copyLinkBtn = panelEl.querySelector('.copy-panel-link-btn');
+  if (copyLinkBtn) {
+    copyLinkBtn.addEventListener('click', () => {
+      void copyPanelLink(panel);
     });
   }
 
@@ -2045,6 +2204,9 @@ function handleProviderStatusMessage(event) {
       }
       panel.lastReportedAllowedUrl = data.url;
       panel.currentUrl = isProviderCurrentUrl(panel.providerId, data.url) ? data.url : null;
+      if (pendingPanelLocationQueries.get(data.requestId)?.panel === panel) {
+        pendingPanelLocationQueries.get(data.requestId).settle();
+      }
       if (isGeminiProvider(panel.providerId)) {
         const reportedAccountIndex = extractGoogleAccountIndexFromUrl(data.url);
         if (
@@ -4759,6 +4921,9 @@ async function copyCurrentSnapshot() {
 function setupShareSnapshot() {
   const modal = document.getElementById('share-modal');
   document.getElementById('share-snapshot-btn')?.addEventListener('click', shareComparisonSnapshot);
+  document.getElementById('copy-all-links-btn')?.addEventListener('click', () => {
+    void copyAllPanelLinks();
+  });
   document.getElementById('close-share-modal')?.addEventListener('click', closeShareModal);
   document.getElementById('share-download-btn')?.addEventListener('click', downloadCurrentSnapshot);
   document.getElementById('share-copy-btn')?.addEventListener('click', copyCurrentSnapshot);

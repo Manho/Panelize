@@ -24,6 +24,7 @@
     DISABLE_TEMP_CHAT: 'DISABLE_TEMP_CHAT',
     CLEAR_INPUT: 'CLEAR_INPUT',
     PANELIZE_RESTORE_USER_FOCUS: 'PANELIZE_RESTORE_USER_FOCUS',
+    PANELIZE_GET_LOCATION: 'PANELIZE_GET_LOCATION',
     PANELIZE_CUSTOM_FRAME_PING: 'PANELIZE_CUSTOM_FRAME_PING',
     PANELIZE_SNAPSHOT_PREPARE: 'PANELIZE_SNAPSHOT_PREPARE',
     PANELIZE_SNAPSHOT_SCROLL: 'PANELIZE_SNAPSHOT_SCROLL',
@@ -277,7 +278,7 @@
 
   // ===== Location & Focus-Handback Reporting =====
 
-  function reportLocationIfChanged(force = false) {
+  function reportLocationIfChanged(force = false, requestId = null) {
     if (!knownProviderId) {
       // Wait until we learn the panel's providerId so multi-panel.js's
       // `data.provider === panel.providerId` check matches.
@@ -288,12 +289,16 @@
       return;
     }
     lastReportedUrl = currentUrl;
-    postToMultiPanelHost({
+    const message = {
       type: FRAME_TO_HOST.PANELIZE_PROVIDER_LOCATION,
       provider: knownProviderId,
       url: currentUrl,
       context: MULTI_PANEL_PROVIDER_STATUS_CONTEXT,
-    });
+    };
+    if (requestId) {
+      message.requestId = requestId;
+    }
+    postToMultiPanelHost(message);
   }
 
   function setupLocationReporting() {
@@ -314,6 +319,11 @@
     wrapHistory('replaceState');
     window.addEventListener('popstate', () => reportLocationIfChanged(false));
     window.addEventListener('hashchange', () => reportLocationIfChanged(false));
+    // The history wrappers above only see this isolated world's calls; the
+    // Navigation API also reports the page's own pushState/replaceState.
+    if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+      window.navigation.addEventListener('currententrychange', () => reportLocationIfChanged(false));
+    }
   }
 
   function rememberUserFocus(triggerEvent) {
@@ -3900,6 +3910,11 @@
     const providerId = resolveProviderId(event.data);
     if (!hadProviderId && knownProviderId) {
       reportLocationIfChanged(true);
+    }
+
+    if (type === HOST_TO_FRAME.PANELIZE_GET_LOCATION && context === MULTI_PANEL_CONTEXT) {
+      reportLocationIfChanged(true, event.data.requestId);
+      return;
     }
 
     if (

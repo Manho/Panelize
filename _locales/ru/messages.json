@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "Все панели исключены. Включите хотя бы одну панель, чтобы поделиться снимком."
+  },
+  "copyPanelLinkTitle": {
+    "message": "Копировать ссылку на чат"
+  },
+  "copyAllLinksTitle": {
+    "message": "Копировать ссылки на чаты всех включённых панелей"
+  },
+  "msgPanelLinkCopied": {
+    "message": "Ссылка скопирована"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "У этого чата пока нет собственной ссылки (новый или временный чат). Вместо неё скопирована ссылка на главную страницу."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "Нет включённых панелей с веб-ссылкой для копирования"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "Скопировано ссылок на панели: $1"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "ведут на главную страницу: $1"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "пропущено без веб-ссылки: $1"
+  },
+  "msgCopyLinkFailed": {
+    "message": "Не удалось скопировать ссылку"
   }
 }

@@ -137,6 +137,18 @@ const MESSAGE_CASES = [
     },
     untouched: { focusRestored: false },
   },
+  {
+    type: 'PANELIZE_GET_LOCATION',
+    async run(_dom, sender) {
+      dispatchMultiPanelMessage({ type: 'PANELIZE_GET_LOCATION', requestId: 'location-request', context: 'multi-panel' }, sender);
+      await wait(20);
+      return {
+        replies: parentMessagesOfType('PANELIZE_PROVIDER_LOCATION')
+          .filter(data => data.requestId === 'location-request').length,
+      };
+    },
+    untouched: { replies: 0 },
+  },
   ...['PANELIZE_SNAPSHOT_PREPARE', 'PANELIZE_SNAPSHOT_SCROLL', 'PANELIZE_SNAPSHOT_RESTORE'].map(type => ({
     type,
     async run(_dom, sender) {

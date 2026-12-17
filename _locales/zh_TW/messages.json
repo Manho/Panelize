@@ -1278,5 +1278,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "所有面板均已停用，請至少恢復一個面板後再分享快照。"
+  },
+  "copyPanelLinkTitle": {
+    "message": "複製對話連結"
+  },
+  "copyAllLinksTitle": {
+    "message": "複製所有未停用面板的對話連結"
+  },
+  "msgPanelLinkCopied": {
+    "message": "已複製連結"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "此對話尚無獨立連結（新對話或臨時對話），已改為複製首頁連結。"
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "沒有可複製網頁連結的未停用面板"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "已複製 $1 個面板連結"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "其中 $1 個為首頁連結"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "已略過 $1 個沒有網頁連結的面板"
+  },
+  "msgCopyLinkFailed": {
+    "message": "無法複製連結"
   }
 }

@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "Alle Panels sind stummgeschaltet. Aktivieren Sie mindestens ein Panel zum Teilen."
+  },
+  "copyPanelLinkTitle": {
+    "message": "Chat-Link kopieren"
+  },
+  "copyAllLinksTitle": {
+    "message": "Chat-Links aller nicht stummgeschalteten Panels kopieren"
+  },
+  "msgPanelLinkCopied": {
+    "message": "Link kopiert"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "Dieser Chat hat noch keinen eigenen Link (neuer oder temporärer Chat). Stattdessen wurde der Link zur Startseite kopiert."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "Kein nicht stummgeschaltetes Panel hat einen Web-Link zum Kopieren"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "Panel-Links kopiert: $1"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1 nur als Startseite"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "$1 ohne Web-Link übersprungen"
+  },
+  "msgCopyLinkFailed": {
+    "message": "Link konnte nicht kopiert werden"
   }
 }

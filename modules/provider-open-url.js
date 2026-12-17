@@ -246,3 +246,36 @@ export function getProviderOpenUrl(provider, reportedUrl = null, providerMode = 
 
   return getProviderFallbackUrl(provider, providerMode, options);
 }
+
+/**
+ * Plain-text list of panel links, one `Name: url` line per panel, so each
+ * link stays clickable when pasted into notes, chat or email. Panels that
+ * share a provider name are told apart by their account label when those
+ * labels differ, otherwise by their order (`ChatGPT #2`).
+ * @param {Array<{name: string, accountLabel?: string | null, url: string}>} entries
+ * @returns {string}
+ */
+export function formatPanelLinksText(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (!groups.has(entry.name)) {
+      groups.set(entry.name, []);
+    }
+    groups.get(entry.name).push(entry);
+  }
+  const labels = new Map();
+  for (const [name, group] of groups) {
+    const accountLabels = group.map((entry) => entry.accountLabel || '');
+    const useAccounts = accountLabels.every(Boolean) && new Set(accountLabels).size === group.length;
+    group.forEach((entry, index) => {
+      if (group.length === 1) {
+        labels.set(entry, name);
+      } else if (useAccounts) {
+        labels.set(entry, `${name} (${entry.accountLabel})`);
+      } else {
+        labels.set(entry, `${name} #${index + 1}`);
+      }
+    });
+  }
+  return entries.map((entry) => `${labels.get(entry)}: ${entry.url}`).join('\n');
+}

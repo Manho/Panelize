@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { toCustomProviderDescriptor } from '../modules/custom-providers.js';
+import { setCustomProviderDescriptors } from '../modules/provider-registry.js';
 import { getProviderById } from '../modules/providers.js';
 import {
+  formatPanelLinksText,
   getProviderFallbackUrl,
   getProviderOpenUrl,
   isProviderAllowedUrl,
@@ -98,5 +101,75 @@ describe('provider open URL helpers', () => {
     expect(
       getProviderFallbackUrl(getProviderById('gemini'), null, { geminiAccountIndex: 1 })
     ).toBe('https://gemini.google.com/u/1/app');
+  });
+});
+
+describe('panel links (issue #186)', () => {
+  afterEach(() => {
+    setCustomProviderDescriptors([]);
+  });
+
+  it('tells a chat link from a home-page fallback, including temporary chats', () => {
+    const chatgpt = getProviderById('chatgpt');
+    const claude = getProviderById('claude');
+    const cases = [
+      [chatgpt, 'https://chatgpt.com/c/abc-123', 'https://chatgpt.com/c/abc-123', true],
+      [chatgpt, 'https://chatgpt.com/', 'https://chatgpt.com/', false],
+      [chatgpt, 'https://chatgpt.com/?temporary-chat=true', 'https://chatgpt.com/', false],
+      [claude, 'https://claude.ai/chat/0f1e2d3c-aaaa-bbbb-cccc-111122223333', 'https://claude.ai/chat/0f1e2d3c-aaaa-bbbb-cccc-111122223333', true],
+      [claude, 'https://claude.ai/new?incognito', 'https://claude.ai/new', false],
+    ];
+    for (const [provider, liveUrl, expectedUrl, isCurrent] of cases) {
+      expect(getProviderOpenUrl(provider, liveUrl), liveUrl).toBe(expectedUrl);
+      expect(isProviderCurrentUrl(provider.id, liveUrl), liveUrl).toBe(isCurrent);
+    }
+  });
+
+  it('gives a Custom API panel no web link', () => {
+    const descriptor = toCustomProviderDescriptor({
+      id: 'custom-a1a2a3a4a5',
+      kind: 'api',
+      name: 'Ollama Llama 3.3',
+      endpointUrl: 'http://localhost:11434/v1/chat/completions',
+      model: 'llama3.3:70b',
+      hasApiKey: false,
+      frameRuleId: 10000,
+      createdAt: 1700000000000,
+    });
+    setCustomProviderDescriptors([descriptor]);
+    expect(descriptor.topLevelUrl).toBeNull();
+    expect(getProviderOpenUrl(getProviderById('custom-a1a2a3a4a5'), descriptor.url)).toBe('');
+  });
+
+  it('writes one "Name: url" line per panel', () => {
+    expect(formatPanelLinksText([
+      { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },
+      { name: 'Claude', url: 'https://claude.ai/new' },
+    ])).toBe('ChatGPT: https://chatgpt.com/c/1\nClaude: https://claude.ai/new');
+    expect(formatPanelLinksText([])).toBe('');
+  });
+
+  it('tells duplicate provider names apart by account, or by #n when accounts do not differ', () => {
+    expect(formatPanelLinksText([
+      { name: 'Gemini', accountLabel: 'Default', url: 'https://gemini.google.com/app/a' },
+      { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },
+      { name: 'Gemini', accountLabel: '/u/1', url: 'https://gemini.google.com/u/1/app/b' },
+    ])).toBe([
+      'Gemini (Default): https://gemini.google.com/app/a',
+      'ChatGPT: https://chatgpt.com/c/1',
+      'Gemini (/u/1): https://gemini.google.com/u/1/app/b',
+    ].join('\n'));
+
+    expect(formatPanelLinksText([
+      { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },
+      { name: 'ChatGPT', url: 'https://chatgpt.com/c/2' },
+      { name: 'Gemini', accountLabel: '/u/1', url: 'https://gemini.google.com/u/1/app/a' },
+      { name: 'Gemini', accountLabel: '/u/1', url: 'https://gemini.google.com/u/1/app/b' },
+    ])).toBe([
+      'ChatGPT #1: https://chatgpt.com/c/1',
+      'ChatGPT #2: https://chatgpt.com/c/2',
+      'Gemini #1: https://gemini.google.com/u/1/app/a',
+      'Gemini #2: https://gemini.google.com/u/1/app/b',
+    ].join('\n'));
   });
 });

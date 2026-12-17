@@ -136,6 +136,17 @@ export const HOST_TO_FRAME_MESSAGES = Object.freeze([
     ]
   }),
   freezeContractEntry({
+    type: 'PANELIZE_GET_LOCATION',
+    action: null,
+    direction: 'host-to-frame',
+    payloadFields: ['type', 'requestId', 'context'],
+    senderFiles: ['multi-panel/multi-panel.js'],
+    receiverFiles: [
+      'content-scripts/text-injection-all-providers.js',
+      'content-scripts/custom-provider-driver.js'
+    ]
+  }),
+  freezeContractEntry({
     type: 'PANELIZE_SNAPSHOT_PREPARE',
     action: null,
     direction: 'host-to-frame',
@@ -229,7 +240,7 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
     type: 'PANELIZE_PROVIDER_LOCATION',
     action: null,
     direction: 'frame-to-host',
-    payloadFields: ['type', 'provider', 'url', 'context'],
+    payloadFields: ['type', 'requestId', 'provider', 'url', 'context'],
     senderFiles: [
       'content-scripts/text-injection-all-providers.js',
       'content-scripts/custom-provider-driver.js'
