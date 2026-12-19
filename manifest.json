@@ -5,6 +5,11 @@
   "version": "2.4.0",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "panelize@manho.github.io"
+    }
+  },
   "permissions": [
     "storage",
     "cookies",
