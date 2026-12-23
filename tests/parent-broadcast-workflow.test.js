@@ -436,7 +436,12 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
       document.querySelectorAll('#panel-grid .panel-item').forEach((panelEl, index) => {
         const providerId = providerIds[index];
         const iframe = panelEl.querySelector('iframe');
-        const behavior = { shouldSucceed: true, origin: providerId === 'chatgpt' ? 'https://chatgpt.com' : 'https://gemini.google.com' };
+        const behavior = {
+          shouldSucceed: true,
+          deferAck: false,
+          pendingAcks: [],
+          origin: providerId === 'chatgpt' ? 'https://chatgpt.com' : 'https://gemini.google.com',
+        };
         const fakeWindow = {
           postMessage: vi.fn((message, targetOrigin) => {
             if (
@@ -445,7 +450,7 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
               message?.requestId &&
               targetOrigin === behavior.origin
             ) {
-              queueMicrotask(() => {
+              const dispatchAck = () => {
                 window.dispatchEvent(
                   new MessageEvent('message', {
                     source: fakeWindow,
@@ -461,7 +466,12 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
                     },
                   })
                 );
-              });
+              };
+              if (behavior.deferAck) {
+                behavior.pendingAcks.push(dispatchAck);
+              } else {
+                queueMicrotask(dispatchAck);
+              }
             }
           }),
         };
@@ -472,6 +482,80 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
 
       return { mod, byProvider };
     }
+
+    it('preserves newly edited #unified-input text when a prior plain-text broadcast finishes after the user starts typing', async () => {
+      const { mod, byProvider } = await bootMultiPanelForTextRetry(['chatgpt', 'gemini']);
+      const input = document.getElementById('unified-input');
+
+      // ChatGPT ACK is still in flight (e.g. 500ms scheduleAutoSubmit) while Gemini ACKs immediately
+      byProvider.chatgpt.behavior.deferAck = true;
+      input.value = 'First turn before drag';
+      const firstSend = mod.broadcastMessage(input.value, true);
+
+      await vi.waitFor(() => {
+        expect(byProvider.chatgpt.behavior.pendingAcks.length).toBe(1);
+      });
+
+      // User starts typing the next prompt before Turn 1 ACKs settle
+      input.value = 'Follow-up after drag';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+
+      // Now Turn 1's ChatGPT ACK arrives and succeeds
+      byProvider.chatgpt.behavior.pendingAcks.shift()();
+      await firstSend;
+
+      // Turn 1 completion MUST NOT wipe the user's new follow-up draft
+      expect(input.value).toBe('Follow-up after drag');
+
+      // Follow-up send delivers the preserved text to both panels
+      byProvider.chatgpt.behavior.deferAck = false;
+      byProvider.chatgpt.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      await mod.broadcastMessage(input.value, true);
+
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', text: 'Follow-up after drag' }),
+        'https://chatgpt.com'
+      );
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', text: 'Follow-up after drag' }),
+        'https://gemini.google.com'
+      );
+      expect(input.value).toBe('');
+    });
+
+    it('does not persist stale textRetryState if the user edits #unified-input while a partial failure is still in flight', async () => {
+      const { mod, byProvider } = await bootMultiPanelForTextRetry(['chatgpt', 'gemini']);
+      const input = document.getElementById('unified-input');
+
+      byProvider.chatgpt.behavior.deferAck = true;
+      byProvider.chatgpt.behavior.shouldSucceed = false;
+      input.value = 'First prompt';
+      const firstSend = mod.broadcastMessage(input.value, true);
+
+      await vi.waitFor(() => {
+        expect(byProvider.chatgpt.behavior.pendingAcks.length).toBe(1);
+      });
+
+      input.value = 'Second prompt';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+
+      byProvider.chatgpt.behavior.pendingAcks.shift()();
+      await firstSend;
+
+      expect(input.value).toBe('Second prompt');
+
+      // Subsequent send must target both panels (not only the previously failed panel)
+      byProvider.chatgpt.behavior.deferAck = false;
+      byProvider.chatgpt.behavior.shouldSucceed = true;
+      byProvider.chatgpt.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      await mod.broadcastMessage(input.value, true);
+
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(input.value).toBe('');
+    });
 
     it('retries only failed panels on subsequent Send All with unchanged text and resets when input changes', async () => {
       const { mod, byProvider } = await bootMultiPanelForTextRetry(['chatgpt', 'gemini']);

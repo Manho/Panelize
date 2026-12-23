@@ -3531,6 +3531,8 @@ export async function broadcastMessage(text, autoSubmit = true) {
       shouldAutoSubmit ? getSendFocusTrackedPanelsWithFrames().filter(panel => !isPanelMuted(panel.id)) : [],
       fillActionRequestId || createSendFocusRequestId()
     );
+    const unifiedInputAtStart = document.getElementById('unified-input');
+    const inputValueAtStart = unifiedInputAtStart ? unifiedInputAtStart.value : '';
     const payloadRevisionAtStart = fillPayloadRevision;
 
     // Disable buttons during send
@@ -3870,20 +3872,29 @@ export async function broadcastMessage(text, autoSubmit = true) {
       rememberSnapshotPrompt(text);
     }
 
-    // Only clear unified input when every targeted panel succeeded so users
-    // never lose their prompt after a partial or total failure. Track failed
-    // panels for partial failures (and across repeated retries) so the next
-    // click only retries panels that have not succeeded yet.
+    // Only clear unified input when every targeted panel succeeded AND the
+    // user has not already started editing a new prompt while ACKs settled.
+    // Track failed panels for partial failures (and across repeated retries)
+    // only while the payload is unchanged so the next click retries only
+    // panels that have not succeeded yet.
+    const unifiedInput = document.getElementById('unified-input');
+    const payloadUnchanged =
+      fillPayloadRevision === payloadRevisionAtStart &&
+      (!unifiedInput || unifiedInput.value === inputValueAtStart);
     if (failed === 0 && totalSuccessful > 0) {
       textRetryState = null;
-      document.getElementById('unified-input').value = '';
-      resizeTextarea();
+      if (payloadUnchanged) {
+        if (unifiedInput) {
+          unifiedInput.value = '';
+          resizeTextarea();
+        }
 
-      // Clear attachments after successful fill/send
-      if (uploadedAttachments.length > 0) {
-        clearAllAttachments();
+        // Clear attachments after successful fill/send
+        if (uploadedAttachments.length > 0) {
+          clearAllAttachments();
+        }
       }
-    } else if (failed > 0 && (totalSuccessful > 0 || isValidTextRetry)) {
+    } else if (failed > 0 && payloadUnchanged && (totalSuccessful > 0 || isValidTextRetry)) {
       textRetryState = {
         text,
         panelKey: activePanelKey,

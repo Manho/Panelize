@@ -402,7 +402,10 @@ test.describe('Issue #133 In-Window Panel Management & Storage SSOT E2E', () => 
       await page.goto(extension.extensionUrl('multi-panel/multi-panel.html'));
       await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(2);
 
-      // Wait for api-panel iframe
+      // Wait for both ChatGPT and api-panel iframes before Turn 1
+      await expect.poll(() => page.frames().find((f) => f.url().startsWith('https://chatgpt.com'))).toBeTruthy();
+      const chatgptFrame = page.frames().find((f) => f.url().startsWith('https://chatgpt.com'));
+      await expect(chatgptFrame.locator('#composer')).toBeVisible();
       await expect.poll(() => page.frames().find((f) => f.url().includes('api-panel/api-panel.html'))).toBeTruthy();
       const apiFrame = page.frames().find((f) => f.url().includes('api-panel/api-panel.html'));
       await expect(apiFrame.locator('#composer-input')).toBeVisible();
