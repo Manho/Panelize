@@ -4,6 +4,8 @@ export const PANELIZE_ACTION_RESULT = 'PANELIZE_ACTION_RESULT';
 export const PANEL_ACTION_RESULT_CONTEXT = 'multi-panel-action-result';
 export const PANEL_ACTION_RESULT_TIMEOUT_MS = 8000;
 export const PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS = 3000;
+export const PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS = 4000;
+export const PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS = 6000;
 export const PANEL_IMAGE_ACTION_RESULT_STEP_MS = 6500;
 export const PANEL_DOCUMENT_ACTION_RESULT_BASE_TIMEOUT_MS = 12000;
 export const PANEL_DOCUMENT_ACTION_RESULT_STEP_MS = 10000;
@@ -14,6 +16,7 @@ const ALLOWED_FAILURE_REASONS = new Set([
   'type-not-accepted',
   'preview-timeout',
   'submit-timeout',
+  'submit-failed',
   'injection-error'
 ]);
 
@@ -630,7 +633,7 @@ export function normalizePanelResults(settledResults, targetPanels) {
  * @param {boolean} [options.hasAttachments=false] - Whether images or documents are attached.
  * @param {boolean} [options.hasFailedPanels=false] - Whether any panel has a pending failed fill.
  * @param {boolean} [options.autoSubmit=true] - Requested autoSubmit behavior.
- * @returns {{isFillAction: boolean, shouldAutoSubmit: boolean, messageType: string, waitForActionResult: boolean}}
+ * @returns {{isFillAction: boolean, shouldAutoSubmit: boolean, messageType: string, action: string, waitForActionResult: boolean}}
  */
 export function getPanelBroadcastActionParams({
   hasImages = false,
@@ -639,11 +642,13 @@ export function getPanelBroadcastActionParams({
   autoSubmit = true
 } = {}) {
   const isFillAction = Boolean(hasImages || hasAttachments || hasFailedPanels);
+  const shouldAutoSubmit = isFillAction ? false : autoSubmit;
   return {
     isFillAction,
-    shouldAutoSubmit: isFillAction ? false : autoSubmit,
+    shouldAutoSubmit,
     messageType: isFillAction ? 'INJECT_TEXT_WITH_IMAGES' : 'INJECT_TEXT',
-    waitForActionResult: isFillAction
+    action: shouldAutoSubmit ? 'submit' : 'fill',
+    waitForActionResult: true
   };
 }
 

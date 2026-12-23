@@ -5,36 +5,101 @@
 (function() {
   'use strict';
 
-  // Current desktop composer first, narrow/mobile Octane composer second, and
-  // `#prompt-textarea` last for legacy layouts still served to some accounts.
+  // Current desktop composer first, narrow/mobile Octane composer second,
+  // `#prompt-textarea` for legacy layouts, then container-scoped fallbacks for
+  // updated/A-B composer layouts (excluding dialogs, sidebars, and edit forms).
   const EDITOR_SELECTORS = Object.freeze([
     'form[data-chatgpt-composer] [data-composer-markdown][contenteditable="true"]',
     'form[data-mobile-composer] textarea[data-mobile-composer-prompt]',
     '#mobile-composer-prompt',
-    '#prompt-textarea'
+    '#prompt-textarea',
+    'form[data-chatgpt-composer] [contenteditable="true"][role="textbox"]',
+    'form[data-type="unified-composer"] [contenteditable="true"][role="textbox"]',
+    'main form .ProseMirror[contenteditable="true"][role="textbox"]',
+    'main form .ProseMirror[contenteditable="true"]',
+    'main form [contenteditable="true"][role="textbox"]',
+    'main form textarea[name="prompt"]:not([hidden])',
+    'main form textarea[placeholder]:not([hidden])'
   ]);
 
+  const EXCLUDED_CONTAINER_SELECTOR = [
+    'dialog',
+    '[role="dialog"]',
+    'nav',
+    'aside',
+    '[role="navigation"]',
+    '[data-message-author-role]',
+    '[data-testid="edit-message"]',
+    '[data-fixture-role="edit-message"]'
+  ].join(', ');
+
+  function isExcludedEditorContainer(element) {
+    return Boolean(element?.closest?.(EXCLUDED_CONTAINER_SELECTOR));
+  }
+
   function isRendered(element) {
-    return element.offsetParent !== null && element.getAttribute('aria-hidden') !== 'true';
-  }
+    if (!element || !element.isConnected) {
+      return false;
+    }
+    if (element.hidden || element.getAttribute('aria-hidden') === 'true') {
+      return false;
+    }
+    if (typeof element.closest === 'function' && element.closest('[hidden], [aria-hidden="true"]')) {
+      return false;
+    }
 
-  function isEditor(element) {
-    return Boolean(element?.matches) && EDITOR_SELECTORS.some(selector => element.matches(selector));
-  }
+    const style = typeof window.getComputedStyle === 'function'
+      ? window.getComputedStyle(element)
+      : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse')) {
+      return false;
+    }
 
-  // ChatGPT can keep more than one composer in the DOM (for example per
-  // placement), so prefer a rendered one over whichever comes first.
-  function findEditor() {
-    let firstMatch = null;
-    for (const selector of EDITOR_SELECTORS) {
-      for (const element of document.querySelectorAll(selector)) {
-        if (isRendered(element)) {
-          return element;
+    if (element.offsetParent === null && style?.position !== 'fixed') {
+      return false;
+    }
+
+    if (typeof element.getBoundingClientRect === 'function') {
+      const rect = element.getBoundingClientRect();
+      if (rect && (rect.width <= 0 || rect.height <= 0)) {
+        const rootRect = document.documentElement && typeof document.documentElement.getBoundingClientRect === 'function'
+          ? document.documentElement.getBoundingClientRect()
+          : null;
+        const hasBrowserLayout = Boolean(rootRect && (rootRect.width > 0 || rootRect.height > 0));
+        if (hasBrowserLayout) {
+          return false;
         }
-        firstMatch = firstMatch || element;
       }
     }
-    return firstMatch;
+
+    return true;
+  }
+
+  const EXACT_EDITOR_SELECTOR_COUNT = 4;
+
+  function isEditor(element) {
+    if (!element?.matches) {
+      return false;
+    }
+    return EDITOR_SELECTORS.some((selector, index) => (
+      element.matches(selector) &&
+      (index < EXACT_EDITOR_SELECTOR_COUNT || !isExcludedEditorContainer(element))
+    ));
+  }
+
+  // ChatGPT can keep more than one composer or a hidden fallback textarea in
+  // the DOM; return only a rendered editor and never fall back to a hidden one.
+  function findEditor() {
+    for (let index = 0; index < EDITOR_SELECTORS.length; index += 1) {
+      const selector = EDITOR_SELECTORS[index];
+      const applyContainerExclusion = index >= EXACT_EDITOR_SELECTOR_COUNT;
+      for (const element of document.querySelectorAll(selector)) {
+        if ((!applyContainerExclusion || !isExcludedEditorContainer(element)) && isRendered(element)) {
+          return element;
+        }
+      }
+    }
+    return null;
   }
 
   // The form holding `editor`, where its own send button lives.

@@ -57,7 +57,14 @@ function mountLiveComposer({ text = '' } = {}) {
       <button type="submit" aria-label="Send">Send</button>
     </form>
   `;
-  markVisible(document.querySelector('[data-composer-markdown]'));
+  const editor = document.querySelector('[data-composer-markdown]');
+  markVisible(editor);
+  editor.addEventListener('beforeinput', (event) => {
+    if (event.inputType === 'insertText' && typeof event.data === 'string') {
+      event.preventDefault();
+      editor.appendChild(document.createTextNode(event.data));
+    }
+  });
   return document.querySelector('form');
 }
 

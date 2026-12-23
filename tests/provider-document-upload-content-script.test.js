@@ -152,6 +152,12 @@ describe('provider document upload adapters (Tier A + Tier B)', () => {
 
     const promptEl = document.getElementById('prompt-textarea');
     markVisible(promptEl);
+    promptEl.addEventListener('beforeinput', (event) => {
+      if (event.inputType === 'insertText' && typeof event.data === 'string') {
+        event.preventDefault();
+        promptEl.appendChild(document.createTextNode(event.data));
+      }
+    });
     const pdf = makePdfAttachment();
     dispatchDocFill({ attachments: [pdf], text: 'Summarize PDF', requestId: 'chatgpt-pdf' });
     await vi.advanceTimersByTimeAsync(2000);

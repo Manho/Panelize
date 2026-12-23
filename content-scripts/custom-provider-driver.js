@@ -2644,18 +2644,24 @@
 
   async function handleInjectText(eventData, providerId) {
     const { text, autoSubmit, context, requestId, action } = eventData;
+    const shouldAutoSubmit = autoSubmit === true && context === MULTI_PANEL_CONTEXT;
+    const resultAction = action === 'submit' || (action === undefined && shouldAutoSubmit)
+      ? 'submit'
+      : 'fill';
+    const shouldReport = Boolean(
+      requestId && (action === 'fill' || action === 'submit' || context === MULTI_PANEL_CONTEXT)
+    );
+
     if (!text || typeof text !== 'string' || text.length === 0 || text.length > MAX_TEXT_BYTES) {
-      if (action === 'fill' && requestId) {
+      if (shouldReport) {
         postActionResult(requestId, providerId, {
           ok: false,
           reason: ACTION_FAILURE_REASONS.INJECTION_ERROR,
           succeededImageIds: [],
-        });
+        }, resultAction);
       }
       return;
     }
-
-    const shouldAutoSubmit = autoSubmit === true && context === MULTI_PANEL_CONTEXT;
 
     if (requestId && providerId) {
       startUserInteractionTracking(requestId, providerId);
@@ -2665,12 +2671,12 @@
 
     const composer = await findComposerWithRetry(1000);
     if (!composer) {
-      if (action === 'fill' && requestId) {
+      if (shouldReport) {
         postActionResult(requestId, providerId, {
           ok: false,
           reason: ACTION_FAILURE_REASONS.CONTROL_NOT_FOUND,
           succeededImageIds: [],
-        });
+        }, resultAction);
       }
       return;
     }
@@ -2679,15 +2685,26 @@
     if (injected && shouldAutoSubmit) {
       // Allow reactive UI state (Svelte/React/ProseMirror) a brief tick to enable the send control.
       await sleep(80);
-      await triggerSendWithSettle(composer, { waitForEnabledMs: 700 });
+      const sendResult = await triggerSendWithSettle(composer, { waitForEnabledMs: 700 });
+      if (shouldReport) {
+        postActionResult(
+          requestId,
+          providerId,
+          sendResult?.ok
+            ? { ok: true, succeededImageIds: [] }
+            : { ok: false, reason: sendResult?.reason || 'submit-failed', succeededImageIds: [] },
+          resultAction
+        );
+      }
+      return;
     }
 
-    if (action === 'fill' && requestId) {
+    if (shouldReport) {
       postActionResult(requestId, providerId, {
         ok: injected,
         reason: injected ? undefined : ACTION_FAILURE_REASONS.INJECTION_ERROR,
         succeededImageIds: [],
-      });
+      }, resultAction);
     }
   }
 

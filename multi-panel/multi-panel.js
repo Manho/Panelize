@@ -110,6 +110,8 @@ import {
 import { SHARE_SNAPSHOT_ACTION, getExecuteActionShortcut } from '../modules/share-trigger.js';
 import {
   PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS,
   calculatePendingAttachmentIds,
   cleanStalePanelRetryState,
   createBroadcastGate,
@@ -203,6 +205,9 @@ let fillActionRequestCounter = 0;
 let fillPayloadRevision = 0;
 // Latest fill outcome per panel for the current payload revision and panel set.
 let fillOutcomeState = null;
+// Failed panel IDs from a plain-text partial failure so retrying the same
+// draft only targets panels that have not succeeded yet.
+let textRetryState = null;
 let loadingPanelIds = new Set(); // Track iframes still loading, used for focus protection
 let newChatFocusRestoreTimerIds = [];
 let focusRestoreGeneration = 0; // Bumped on every cancel so queued refocus frames are dropped
@@ -3373,6 +3378,7 @@ function clearPanelPendingSubmitState(panelId) {
   if (!panelId) {
     return;
   }
+  textRetryState = null;
   const removedReady = readyToSubmitPanelIds.delete(panelId);
   const removedFailed = failedFillPanelIds.delete(panelId);
   const removedSubmitted = submittedPanelIds.delete(panelId);
@@ -3392,6 +3398,7 @@ function resetFillRetryState({ preservePendingSubmit = false } = {}) {
   fillPayloadRevision += 1;
   pendingFillAttachmentIdsByPanel = new Map();
   fillOutcomeState = null;
+  textRetryState = null;
   failedFillPanelIds = new Set();
   if (!preservePendingSubmit) {
     readyToSubmitPanelIds = new Set();
@@ -3480,7 +3487,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     hasFailedPanels,
     autoSubmit
   });
-  const { isFillAction, shouldAutoSubmit, waitForActionResult } = broadcastParams;
+  const { isFillAction, shouldAutoSubmit, action: broadcastAction, waitForActionResult } = broadcastParams;
 
   try {
     const activePanels = getActivePanels(panels);
@@ -3524,6 +3531,8 @@ export async function broadcastMessage(text, autoSubmit = true) {
       shouldAutoSubmit ? getSendFocusTrackedPanelsWithFrames().filter(panel => !isPanelMuted(panel.id)) : [],
       fillActionRequestId || createSendFocusRequestId()
     );
+    const unifiedInputAtStart = document.getElementById('unified-input');
+    const inputValueAtStart = unifiedInputAtStart ? unifiedInputAtStart.value : '';
     const payloadRevisionAtStart = fillPayloadRevision;
 
     // Disable buttons during send
@@ -3531,9 +3540,27 @@ export async function broadcastMessage(text, autoSubmit = true) {
     fillBtn.disabled = true;
     setSendStatus(shouldAutoSubmit ? 'Sending...' : 'Filling...', 'send-status');
 
-    const targetPanels = hasAttachments && failedFillPanelIds.size > 0
+    const activePanelKey = activePanels.map(panel => panel.id).sort().join('\u0000');
+    const isValidTextRetry = Boolean(
+      !hasAttachments &&
+      textRetryState &&
+      textRetryState.text === text &&
+      textRetryState.panelKey === activePanelKey &&
+      textRetryState.failedPanelIds.size > 0
+    );
+    if (hasAttachments || (textRetryState && !isValidTextRetry)) {
+      textRetryState = null;
+    }
+
+    let targetPanels = hasAttachments && failedFillPanelIds.size > 0
       ? getFillTargetPanels(panels, failedFillPanelIds, mutedPanelIds)
-      : activePanels;
+      : (isValidTextRetry
+        ? getFillTargetPanels(panels, textRetryState.failedPanelIds, mutedPanelIds)
+        : activePanels);
+    if (targetPanels.length === 0 && !hasAttachments) {
+      textRetryState = null;
+      targetPanels = activePanels;
+    }
     const preSkippedPanels = hasAttachments
       ? targetPanels.filter(panel => !supportsImageUpload(panel.providerId))
       : [];
@@ -3593,7 +3620,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
         const counts = countAttachmentKinds(timeoutItems);
         const panelTimeoutMs = isFillAction
           ? getPanelActionResultTimeoutMs(counts)
-          : 8000;
+          : (shouldAutoSubmit
+            ? PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS
+            : PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS);
 
         return sendToPanel(
           panel,
@@ -3605,6 +3634,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
           panelTimeoutMs,
           {
             isFillAction,
+            action: broadcastAction,
             waitForActionResult,
             fallbackAttachments
           }
@@ -3797,6 +3827,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     const totalSuccessful = panelSuccessful;
     const totalCount = targetPanels.length;
     const failed = totalCount - totalSuccessful;
+    const failedResults = normalizedResults.filter(result => !result?.ok);
 
     // Update status
     if (failed === 0) {
@@ -3806,11 +3837,31 @@ export async function broadcastMessage(text, autoSubmit = true) {
       setSendStatus(statusText, 'send-status success', { durationMs: 3000 });
     } else if (totalSuccessful > 0) {
       const statusText = shouldAutoSubmit
-        ? `Sent to ${totalSuccessful}/${totalCount}`
-        : `Filled ${totalSuccessful}/${totalCount}`;
+        ? `Sent to ${totalSuccessful}/${totalCount}; ${failed} failed`
+        : `Filled ${totalSuccessful}/${totalCount}; ${failed} failed`;
       setSendStatus(statusText, 'send-status partial', { durationMs: 3000 });
     } else {
       setSendStatus(shouldAutoSubmit ? 'Failed to send' : 'Failed to fill', 'send-status error', { durationMs: 3000 });
+    }
+
+    if (failed > 0) {
+      const failedLabels = failedResults.map(
+        result => getProviderById(result.provider)?.name || result.provider
+      );
+      const failedDetails = failedResults.map(
+        result => `${result.provider}:${result.reason || 'injection-error'}`
+      );
+      console.warn(
+        `[Multi-Panel] ${shouldAutoSubmit ? 'Send' : 'Fill'} failed for panels: ${failedDetails.join(', ')}`
+      );
+      if (failedLabels.length > 0) {
+        const listStr = formatProviderList(failedLabels, getSnapshotLocale());
+        showToast(
+          shouldAutoSubmit
+            ? `Failed to send: ${listStr}`
+            : `Failed to fill: ${listStr}`
+        );
+      }
     }
 
     if (shouldAutoSubmit && totalSuccessful > 0) {
@@ -3821,15 +3872,36 @@ export async function broadcastMessage(text, autoSubmit = true) {
       rememberSnapshotPrompt(text);
     }
 
-    // Clear input and save history
-    if (totalSuccessful > 0) {
-      document.getElementById('unified-input').value = '';
-      resizeTextarea();
+    // Only clear unified input when every targeted panel succeeded AND the
+    // user has not already started editing a new prompt while ACKs settled.
+    // Track failed panels for partial failures (and across repeated retries)
+    // only while the payload is unchanged so the next click retries only
+    // panels that have not succeeded yet.
+    const unifiedInput = document.getElementById('unified-input');
+    const payloadUnchanged =
+      fillPayloadRevision === payloadRevisionAtStart &&
+      (!unifiedInput || unifiedInput.value === inputValueAtStart);
+    if (failed === 0 && totalSuccessful > 0) {
+      textRetryState = null;
+      if (payloadUnchanged) {
+        if (unifiedInput) {
+          unifiedInput.value = '';
+          resizeTextarea();
+        }
 
-      // Clear attachments after successful fill/send
-      if (uploadedAttachments.length > 0) {
-        clearAllAttachments();
+        // Clear attachments after successful fill/send
+        if (uploadedAttachments.length > 0) {
+          clearAllAttachments();
+        }
       }
+    } else if (failed > 0 && payloadUnchanged && (totalSuccessful > 0 || isValidTextRetry)) {
+      textRetryState = {
+        text,
+        panelKey: activePanelKey,
+        failedPanelIds: new Set(failedResults.map(result => result.panelId).filter(Boolean))
+      };
+    } else {
+      textRetryState = null;
     }
   } catch (error) {
     console.error('Error in broadcastMessage:', error);
@@ -3865,6 +3937,7 @@ export async function sendToPanel(
 
   const isFillAction = options.isFillAction === true;
   const waitForActionResult = options.waitForActionResult === true;
+  const action = options.action || (autoSubmit ? 'submit' : 'fill');
   const fallbackAttachments = Array.isArray(options.fallbackAttachments) && options.fallbackAttachments.length > 0
     ? options.fallbackAttachments
     : (Array.isArray(options.fallbackImages) && options.fallbackImages.length > 0
@@ -3880,7 +3953,7 @@ export async function sendToPanel(
       requestId,
       expectedImageIds: expectedAttachmentIds,
       ...(includeAttachmentProtocol ? { expectedAttachmentIds } : {}),
-      action: 'fill',
+      action,
       timeoutMs
     })
     : null;
@@ -3909,8 +3982,8 @@ export async function sendToPanel(
       ...(fallbackAttachmentsPayload ? { fallbackAttachments: fallbackAttachmentsPayload } : {}),
       autoSubmit,
       requestId,
-      action: waitForActionResult ? 'fill' : undefined,
-      retry: waitForActionResult ? isRetry : undefined,
+      action: waitForActionResult ? action : undefined,
+      retry: waitForActionResult && isFillAction ? isRetry : undefined,
       providerMode: getPanelProviderMode(panel),
       context: 'multi-panel'
     });
@@ -3962,6 +4035,7 @@ async function clearAllInputs() {
     : activePanels;
 
   // Clear unified input
+  textRetryState = null;
   document.getElementById('unified-input').value = '';
   resizeTextarea();
 

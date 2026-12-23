@@ -212,4 +212,64 @@ describe('ChatGPT composer content scripts', () => {
     expect(mobileClick).toHaveBeenCalledOnce();
     expect(otherClick).not.toHaveBeenCalled();
   });
+
+  it('never falls back to a hidden prompt-textarea when no visible composer exists', () => {
+    loadScripts(`
+      <form data-type="unified-composer">
+        <textarea id="prompt-textarea" style="display: none"></textarea>
+      </form>
+    `);
+    const hiddenTextarea = document.getElementById('prompt-textarea');
+    Object.defineProperty(hiddenTextarea, 'offsetParent', { configurable: true, get: () => null });
+
+    expect(testWindow.PanelizeChatgptComposer.findEditor()).toBeNull();
+  });
+
+  it('skips a hidden prompt-textarea and falls back to a visible ProseMirror composer inside main form when private attributes are absent', () => {
+    loadScripts(`
+      <nav><form><div class="ProseMirror" contenteditable="true" role="textbox">Sidebar</div></form></nav>
+      <dialog open><form><div class="ProseMirror" contenteditable="true" role="textbox">Modal</div></form></dialog>
+      <main>
+        <div data-message-author-role="user">
+          <form><textarea placeholder="Edit message"></textarea></form>
+        </div>
+        <form>
+          <textarea id="prompt-textarea" style="display: none"></textarea>
+          <div class="ProseMirror" contenteditable="true" role="textbox" aria-label="Ask ChatGPT"></div>
+          <button type="submit" aria-label="Send">Send</button>
+        </form>
+      </main>
+    `);
+    const hiddenTextarea = document.getElementById('prompt-textarea');
+    Object.defineProperty(hiddenTextarea, 'offsetParent', { configurable: true, get: () => null });
+    const visibleProseMirror = document.querySelector('main > form .ProseMirror');
+
+    expect(testWindow.PanelizeChatgptComposer.findEditor()).toBe(visibleProseMirror);
+    expect(testWindow.PanelizeChatgptComposer.isEditor(visibleProseMirror)).toBe(true);
+    expect(testWindow.PanelizeChatgptComposer.isEditor(document.querySelector('nav .ProseMirror'))).toBe(false);
+    expect(testWindow.PanelizeChatgptComposer.isEditor(document.querySelector('dialog .ProseMirror'))).toBe(false);
+    expect(testWindow.PanelizeChatgptComposer.isEditor(document.querySelector('[data-message-author-role="user"] textarea'))).toBe(false);
+  });
+
+  it('rejects visibility:hidden and 0x0 editors in real layout while accepting visible position:fixed editors', () => {
+    loadScripts(`
+      <main>
+        <form data-chatgpt-composer>
+          <div id="vis-hidden" data-composer-markdown contenteditable="true" style="visibility: hidden"></div>
+          <div id="zero-rect" data-composer-markdown contenteditable="true"></div>
+          <div id="fixed-visible" data-composer-markdown contenteditable="true" style="position: fixed"></div>
+        </form>
+      </main>
+    `);
+    document.documentElement.getBoundingClientRect = () => ({ width: 1280, height: 800, top: 0, left: 0, right: 1280, bottom: 800 });
+    const zeroRect = document.getElementById('zero-rect');
+    Object.defineProperty(zeroRect, 'offsetParent', { configurable: true, get: () => document.body });
+    zeroRect.getBoundingClientRect = () => ({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 });
+
+    const fixedVisible = document.getElementById('fixed-visible');
+    Object.defineProperty(fixedVisible, 'offsetParent', { configurable: true, get: () => null });
+    fixedVisible.getBoundingClientRect = () => ({ width: 500, height: 40, top: 700, left: 100, right: 600, bottom: 740 });
+
+    expect(testWindow.PanelizeChatgptComposer.findEditor()).toBe(fixedVisible);
+  });
 });

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PANEL_ACTION_RESULT_CONTEXT,
   PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS,
   PANELIZE_ACTION_RESULT,
   calculatePendingImageIds,
   cleanStalePanelRetryState,
@@ -465,7 +467,7 @@ describe('broadcast gate', () => {
 });
 
 describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
-  it('returns plain text parameters for plain text Send All', () => {
+  it('returns plain text parameters with ACK enabled for plain text Send All', () => {
     const params = getPanelBroadcastActionParams({
       hasImages: false,
       hasFailedPanels: false,
@@ -475,12 +477,13 @@ describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
       isFillAction: false,
       shouldAutoSubmit: true,
       messageType: 'INJECT_TEXT',
-      waitForActionResult: false,
+      action: 'submit',
+      waitForActionResult: true,
     });
     expect(determinePanelMessageType({ isFillAction: params.isFillAction })).toBe('INJECT_TEXT');
   });
 
-  it('returns plain text parameters for plain text Fill Input Boxes', () => {
+  it('returns plain text parameters with ACK enabled for plain text Fill Input Boxes', () => {
     const params = getPanelBroadcastActionParams({
       hasImages: false,
       hasFailedPanels: false,
@@ -490,7 +493,8 @@ describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
       isFillAction: false,
       shouldAutoSubmit: false,
       messageType: 'INJECT_TEXT',
-      waitForActionResult: false,
+      action: 'fill',
+      waitForActionResult: true,
     });
     expect(determinePanelMessageType({ isFillAction: params.isFillAction })).toBe('INJECT_TEXT');
   });
@@ -505,6 +509,7 @@ describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
       isFillAction: true,
       shouldAutoSubmit: false,
       messageType: 'INJECT_TEXT_WITH_IMAGES',
+      action: 'fill',
       waitForActionResult: true,
     });
     expect(determinePanelMessageType({ isFillAction: params.isFillAction })).toBe('INJECT_TEXT_WITH_IMAGES');
@@ -520,6 +525,7 @@ describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
       isFillAction: true,
       shouldAutoSubmit: false,
       messageType: 'INJECT_TEXT_WITH_IMAGES',
+      action: 'fill',
       waitForActionResult: true,
     });
   });
@@ -534,9 +540,39 @@ describe('getPanelBroadcastActionParams & determinePanelMessageType', () => {
       isFillAction: true,
       shouldAutoSubmit: false,
       messageType: 'INJECT_TEXT_WITH_IMAGES',
+      action: 'fill',
       waitForActionResult: true,
     });
     expect(determinePanelMessageType({ isFillAction: params.isFillAction })).toBe('INJECT_TEXT_WITH_IMAGES');
+  });
+
+  it('exports bounded plain-text fill and send ACK timeouts and preserves submit-failed reason', async () => {
+    expect(PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual(3000);
+    expect(PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual(PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS);
+
+    const target = new EventTarget();
+    const { panel, contentWindow } = createPanel('panel-grok', 'grok');
+    const waiter = createPanelActionResultWaiter({
+      target,
+      panel,
+      requestId: 'send-req-failed',
+      action: 'submit',
+      timeoutMs: PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS,
+    });
+
+    target.dispatchEvent(createActionMessage(contentWindow, {
+      requestId: 'send-req-failed',
+      action: 'submit',
+      status: 'failed',
+      reason: 'submit-failed',
+    }));
+
+    await expect(waiter.promise).resolves.toMatchObject({
+      ok: false,
+      panelId: 'panel-grok',
+      provider: 'grok',
+      reason: 'submit-failed',
+    });
   });
 });
 
