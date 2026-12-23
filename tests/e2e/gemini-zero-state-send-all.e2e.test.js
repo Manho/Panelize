@@ -138,3 +138,49 @@ test('Gemini stalled submit reports partial failure, preserves #unified-input, a
     await extension.close();
   }
 });
+
+test('1x1 Gemini full failure preserves draft and retries with single copy on next Send All', async () => {
+  const extension = await launchExtension({ viewport: { width: 1280, height: 800 } });
+  try {
+    await extension.context.route('https://gemini.google.com/**', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: renderGeminiZeroStateFixture({ stallSubmit: true }),
+    }));
+
+    const page = await openMultiPanel(extension, { providers: ['gemini'], layout: '1x1' });
+    const geminiEditor = page.frameLocator('iframe[src*="gemini"]').locator('.ql-editor');
+    await expect(geminiEditor).toBeVisible();
+
+    const getGeminiFrame = () => page.frames().find((f) => f.url().startsWith('https://gemini.google.com/'));
+
+    await page.locator('#unified-input').fill('PROMPT');
+    await page.locator('#send-all-btn').click();
+
+    await expect(page.locator('#send-status')).toHaveText('Failed to send', { timeout: 8000 });
+    await expect(page.locator('#send-status')).toHaveClass(/error/);
+    await expect(page.locator('#unified-input')).toHaveValue('PROMPT');
+
+    const geminiState1 = await getGeminiFrame().evaluate(() => window.__geminiZeroState);
+    expect(geminiState1.clickCount).toBe(1);
+    expect(geminiState1.sentTexts).toEqual([]);
+    await expect(geminiEditor).toContainText('PROMPT');
+
+    // Unstall submit without clearing the retained draft, then retry Send All.
+    // Must submit a single "PROMPT" (never "PROMPTPROMPT"), show "Sent to 1 AI", and clear #unified-input.
+    await getGeminiFrame().evaluate(() => {
+      window.__geminiZeroState.stallSubmit = false;
+    });
+    await page.locator('#send-all-btn').click();
+
+    await expect(page.locator('#send-status')).toHaveText('Sent to 1 AI', { timeout: 6000 });
+    await expect(page.locator('#send-status')).toHaveClass(/success/);
+    await expect(page.locator('#unified-input')).toHaveValue('');
+    await expect(geminiEditor).toHaveText('');
+
+    const geminiState2 = await getGeminiFrame().evaluate(() => window.__geminiZeroState);
+    expect(geminiState2.clickCount).toBe(2);
+    expect(geminiState2.sentTexts).toEqual(['PROMPT']);
+  } finally {
+    await extension.close();
+  }
+});

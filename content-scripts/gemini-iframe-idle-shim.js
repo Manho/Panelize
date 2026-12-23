@@ -36,7 +36,7 @@
       typeof options === 'object' &&
       typeof options.timeout === 'number' &&
       Number.isFinite(options.timeout) &&
-      options.timeout >= 0
+      options.timeout > 0
     ) {
       return nativeRequestIdleCallback(callback, options);
     }

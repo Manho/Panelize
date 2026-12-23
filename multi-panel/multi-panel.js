@@ -3877,9 +3877,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
 
     // Only clear unified input when every targeted panel succeeded AND the
     // user has not already started editing a new prompt while ACKs settled.
-    // Track failed panels for partial failures (and across repeated retries)
+    // Track failed panels for partial or full failures (including 1x1)
     // only while the payload is unchanged so the next click retries only
-    // panels that have not succeeded yet.
+    // panels that have not succeeded yet without duplicating retained drafts.
     const unifiedInput = document.getElementById('unified-input');
     const payloadUnchanged =
       fillPayloadRevision === payloadRevisionAtStart &&
@@ -3897,7 +3897,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
           clearAllAttachments();
         }
       }
-    } else if (failed > 0 && payloadUnchanged && (totalSuccessful > 0 || isValidTextRetry)) {
+    } else if (failed > 0 && payloadUnchanged) {
       textRetryState = {
         text,
         panelKey: activePanelKey,
