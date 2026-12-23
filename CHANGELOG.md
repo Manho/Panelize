@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.1 - 2026-12-23
+- Require real per-panel acknowledgements and DOM readback verification for plain-text Fill and Send All across built-in, Custom Web, and Custom API panels instead of clearing drafts optimistically (#151, #152).
+- Keep the shared draft intact on partial or full plain-text failure, scope retry actions strictly to failed panels, and preserve newly typed input if earlier acknowledgements settle concurrently (#151, #152).
+- Harden ChatGPT desktop composer discovery with guarded ProseMirror and form-scoped fallbacks while removing the hidden-node fallback that could silently target detached inputs (#151, #152).
+- Refine localized extension descriptions across all 10 locales (#145).
+
 ## 2.4.0 - 2026-12-08
 - Add in-window panel management in Multi-Panel: lossless drag-and-drop panel reordering via Element.prototype.moveBefore() (preserving live iframes and Custom API turns), session-only panel Mute/Exclude from Send All/Fill/Share, and zero-reload single-panel Maximize overlay with one-click Restore (#133).
 - Unify Multi-Panel slot persistence under multiPanelSlots in chrome.storage.sync (bidirectionally synced with providerOrder and Settings edits), refresh Multi-Panel toolbar/header tokens to match Settings Studio, extend Gemini multi-account options to /u/0-9 (#132), and route Microsoft Edge Add-ons rating links via runtime ID.
