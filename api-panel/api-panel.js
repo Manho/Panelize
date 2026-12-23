@@ -830,11 +830,21 @@ export function initApiPanel({ rootWindow = window, rootDocument = document } = 
       case 'INJECT_TEXT': {
         composerInputEl.value = typeof data.text === 'string' ? data.text : '';
         syncComposerControls();
-        if (data.action === 'fill') {
-          postFillActionResult(data.requestId, 0, []);
-        }
         if (data.autoSubmit) {
-          submitCurrentPayload();
+          const submitted = submitCurrentPayload();
+          if (data.requestId && providerId) {
+            postToHost({
+              context: ACTION_RESULT_CONTEXT,
+              type: 'PANELIZE_ACTION_RESULT',
+              requestId: data.requestId,
+              provider: providerId,
+              action: data.action === 'fill' ? 'fill' : 'submit',
+              status: submitted ? 'succeeded' : 'failed',
+              ...(submitted ? {} : { reason: 'submit-failed' })
+            });
+          }
+        } else if (data.action === 'fill' || data.requestId) {
+          postFillActionResult(data.requestId, 0, []);
         }
         break;
       }

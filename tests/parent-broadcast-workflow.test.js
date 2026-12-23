@@ -23,7 +23,7 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
   });
 
   describe('sendToPanel production export', () => {
-    it('posts INJECT_TEXT and resolves immediately without waiting for ACK for plain text Send All', async () => {
+    it('posts INJECT_TEXT and waits for real submit ACK for plain text Send All', async () => {
       const broadcastParams = getPanelBroadcastActionParams({
         hasImages: false,
         hasFailedPanels: false,
@@ -32,26 +32,20 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
 
       const sendFocusRequestId = 'send-focus-123';
 
-      const result = await sendToPanel(
+      const sendPromise = sendToPanel(
         panel,
         'Plain text prompt',
         [],
         broadcastParams.shouldAutoSubmit,
         sendFocusRequestId,
         false,
-        8000,
+        6000,
         {
           isFillAction: broadcastParams.isFillAction,
+          action: broadcastParams.action,
           waitForActionResult: broadcastParams.waitForActionResult,
         }
       );
-
-      expect(result).toEqual({
-        ok: true,
-        panelId: 'panel-1',
-        provider: 'grok',
-        succeededImageIds: [],
-      });
 
       expect(iframe.contentWindow.postMessage).toHaveBeenCalledWith(
         {
@@ -60,13 +54,111 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
           images: [],
           autoSubmit: true,
           requestId: 'send-focus-123',
-          action: undefined,
+          action: 'submit',
           retry: undefined,
           providerMode: null,
           context: 'multi-panel',
         },
         'https://grok.com'
       );
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: 'PANELIZE_ACTION_RESULT',
+            context: 'multi-panel-action-result',
+            requestId: 'send-focus-123',
+            provider: 'grok',
+            action: 'submit',
+            status: 'succeeded',
+          },
+          source: iframe.contentWindow,
+          origin: 'https://grok.com',
+        })
+      );
+
+      const result = await sendPromise;
+
+      expect(result).toEqual({
+        ok: true,
+        panelId: 'panel-1',
+        provider: 'grok',
+        succeededImageIds: [],
+      });
+    });
+
+    it('reports failure instead of false success when plain text Fill receives a failed ACK or times out', async () => {
+      vi.useFakeTimers();
+      try {
+        const broadcastParams = getPanelBroadcastActionParams({
+          hasImages: false,
+          hasFailedPanels: false,
+          autoSubmit: false,
+        });
+
+        const failedPromise = sendToPanel(
+          panel,
+          'Fill prompt',
+          [],
+          broadcastParams.shouldAutoSubmit,
+          'fill-req-fail',
+          false,
+          4000,
+          {
+            isFillAction: broadcastParams.isFillAction,
+            action: broadcastParams.action,
+            waitForActionResult: broadcastParams.waitForActionResult,
+          }
+        );
+
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: 'PANELIZE_ACTION_RESULT',
+              context: 'multi-panel-action-result',
+              requestId: 'fill-req-fail',
+              provider: 'grok',
+              action: 'fill',
+              status: 'failed',
+              reason: 'control-not-found',
+            },
+            source: iframe.contentWindow,
+            origin: 'https://grok.com',
+          })
+        );
+
+        await expect(failedPromise).resolves.toMatchObject({
+          ok: false,
+          panelId: 'panel-1',
+          provider: 'grok',
+          reason: 'control-not-found',
+        });
+
+        const timeoutPromise = sendToPanel(
+          panel,
+          'Timeout prompt',
+          [],
+          broadcastParams.shouldAutoSubmit,
+          'fill-req-timeout',
+          false,
+          4000,
+          {
+            isFillAction: broadcastParams.isFillAction,
+            action: broadcastParams.action,
+            waitForActionResult: broadcastParams.waitForActionResult,
+          }
+        );
+
+        await vi.advanceTimersByTimeAsync(4000);
+        await expect(timeoutPromise).resolves.toMatchObject({
+          ok: false,
+          panelId: 'panel-1',
+          provider: 'grok',
+          reason: 'preview-timeout',
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('posts once to each origin the provider page may be on and never to any origin', async () => {
@@ -113,37 +205,56 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
       expect(unknownFrame.contentWindow.postMessage).not.toHaveBeenCalled();
     });
 
-    it('posts INJECT_TEXT for plain text Enter trigger', async () => {
+    it('posts INJECT_TEXT for plain text Enter trigger and waits for submit ACK', async () => {
       const broadcastParams = getPanelBroadcastActionParams({
         hasImages: false,
         hasFailedPanels: false,
         autoSubmit: true,
       });
 
-      const result = await sendToPanel(
+      const sendPromise = sendToPanel(
         panel,
         'Enter prompt',
         [],
         broadcastParams.shouldAutoSubmit,
         'send-focus-456',
         false,
-        8000,
+        6000,
         {
           isFillAction: broadcastParams.isFillAction,
+          action: broadcastParams.action,
           waitForActionResult: broadcastParams.waitForActionResult,
         }
       );
 
-      expect(result.ok).toBe(true);
       expect(iframe.contentWindow.postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'INJECT_TEXT',
           text: 'Enter prompt',
           images: [],
           autoSubmit: true,
+          action: 'submit',
         }),
         'https://grok.com'
       );
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: 'PANELIZE_ACTION_RESULT',
+            context: 'multi-panel-action-result',
+            requestId: 'send-focus-456',
+            provider: 'grok',
+            action: 'submit',
+            status: 'succeeded',
+          },
+          source: iframe.contentWindow,
+          origin: 'https://grok.com',
+        })
+      );
+
+      const result = await sendPromise;
+      expect(result.ok).toBe(true);
     });
 
     it('posts INJECT_TEXT_WITH_IMAGES and waits for ACK completion during text-only retry after image fill', async () => {

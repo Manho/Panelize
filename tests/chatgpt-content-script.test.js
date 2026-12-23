@@ -822,4 +822,164 @@ describe('chatgpt content script provider status', () => {
       }
     });
   });
+
+  describe('plain-text INJECT_TEXT ACK, readback verification, and ChatGPT fallbacks (#151)', () => {
+    function getActionResults(postMessageSpy) {
+      return postMessageSpy.mock.calls
+        .map(call => call[0])
+        .filter(payload => payload?.type === 'PANELIZE_ACTION_RESULT' && payload?.context === 'multi-panel-action-result');
+    }
+
+    it('reports succeeded ACK for plain-text Fill and appends on consecutive fills', () => {
+      const postMessageSpy = window.parent.postMessage;
+      const { prompt } = createChatgptComposerDom();
+
+      dispatchMultiPanelMessage({
+        type: 'INJECT_TEXT',
+        text: 'First prompt',
+        autoSubmit: false,
+        action: 'fill',
+        requestId: 'fill-1',
+        context: 'multi-panel',
+      });
+      dispatchMultiPanelMessage({
+        type: 'INJECT_TEXT',
+        text: ' second part',
+        autoSubmit: false,
+        action: 'fill',
+        requestId: 'fill-2',
+        context: 'multi-panel',
+      });
+
+      expect(prompt.textContent).toBe('First prompt second part');
+      expect(getActionResults(postMessageSpy)).toEqual([
+        expect.objectContaining({ requestId: 'fill-1', provider: 'chatgpt', action: 'fill', status: 'succeeded' }),
+        expect.objectContaining({ requestId: 'fill-2', provider: 'chatgpt', action: 'fill', status: 'succeeded' }),
+      ]);
+    });
+
+    it('reports control-not-found failure and never writes into a hidden fallback prompt-textarea', async () => {
+      const postMessageSpy = window.parent.postMessage;
+      document.body.innerHTML = `
+        <form data-type="unified-composer">
+          <textarea id="prompt-textarea" style="display: none"></textarea>
+        </form>
+      `;
+      const hiddenTextarea = document.getElementById('prompt-textarea');
+      Object.defineProperty(hiddenTextarea, 'offsetParent', { configurable: true, get: () => null });
+
+      dispatchMultiPanelMessage({
+        type: 'INJECT_TEXT',
+        text: 'Should not write to hidden textarea',
+        autoSubmit: false,
+        action: 'fill',
+        requestId: 'fill-hidden-only',
+        context: 'multi-panel',
+      });
+
+      await wait(1150);
+
+      expect(hiddenTextarea.value).toBe('');
+      expect(getActionResults(postMessageSpy)).toEqual([
+        expect.objectContaining({
+          requestId: 'fill-hidden-only',
+          provider: 'chatgpt',
+          action: 'fill',
+          status: 'failed',
+          reason: 'control-not-found',
+        }),
+      ]);
+    });
+
+    it('uses beforeinput/paste fallback when execCommand returns false, and reports injection-error when ChatGPT rejects all writes', () => {
+      const postMessageSpy = window.parent.postMessage;
+      document.body.innerHTML = `
+        <main>
+          <form data-chatgpt-composer>
+            <div data-composer-markdown contenteditable="true" role="textbox" class="ProseMirror"><p><br></p></div>
+            <button type="submit" aria-label="Send">Send</button>
+          </form>
+        </main>
+      `;
+      const editor = document.querySelector('[data-composer-markdown]');
+      const origExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => false);
+
+      try {
+        // Case 1: execCommand fails AND editor ignores beforeinput/paste -> must fail, not blindly append TextNode
+        dispatchMultiPanelMessage({
+          type: 'INJECT_TEXT',
+          text: 'Rejected prompt',
+          autoSubmit: false,
+          action: 'fill',
+          requestId: 'fill-rejected',
+          context: 'multi-panel',
+        });
+
+        expect(editor.textContent).toBe('');
+        expect(getActionResults(postMessageSpy)).toContainEqual(
+          expect.objectContaining({
+            requestId: 'fill-rejected',
+            provider: 'chatgpt',
+            action: 'fill',
+            status: 'failed',
+            reason: 'injection-error',
+          })
+        );
+
+        // Case 2: editor handles beforeinput and updates DOM -> readback succeeds
+        editor.addEventListener('beforeinput', (event) => {
+          event.preventDefault();
+          editor.innerHTML = `<p>${event.data}</p>`;
+        });
+
+        dispatchMultiPanelMessage({
+          type: 'INJECT_TEXT',
+          text: 'Accepted via beforeinput',
+          autoSubmit: false,
+          action: 'fill',
+          requestId: 'fill-beforeinput-ok',
+          context: 'multi-panel',
+        });
+
+        expect(editor.textContent).toBe('Accepted via beforeinput');
+        expect(getActionResults(postMessageSpy)).toContainEqual(
+          expect.objectContaining({
+            requestId: 'fill-beforeinput-ok',
+            provider: 'chatgpt',
+            action: 'fill',
+            status: 'succeeded',
+          })
+        );
+      } finally {
+        document.execCommand = origExecCommand;
+      }
+    });
+
+    it('reports submit-failed when text is injected on autoSubmit but send button is unavailable', async () => {
+      const postMessageSpy = window.parent.postMessage;
+      createChatgptComposerDom({ includeSendButton: false });
+
+      dispatchMultiPanelMessage({
+        type: 'INJECT_TEXT',
+        text: 'Cannot submit without send button',
+        autoSubmit: true,
+        action: 'submit',
+        requestId: 'send-no-btn',
+        context: 'multi-panel',
+      });
+
+      await wait(650);
+
+      expect(getActionResults(postMessageSpy)).toEqual([
+        expect.objectContaining({
+          requestId: 'send-no-btn',
+          provider: 'chatgpt',
+          action: 'submit',
+          status: 'failed',
+          reason: 'submit-failed',
+        }),
+      ]);
+    });
+  });
 });

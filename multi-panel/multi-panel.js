@@ -110,6 +110,8 @@ import {
 import { SHARE_SNAPSHOT_ACTION, getExecuteActionShortcut } from '../modules/share-trigger.js';
 import {
   PANEL_SUBMIT_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS,
+  PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS,
   calculatePendingAttachmentIds,
   cleanStalePanelRetryState,
   createBroadcastGate,
@@ -3480,7 +3482,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     hasFailedPanels,
     autoSubmit
   });
-  const { isFillAction, shouldAutoSubmit, waitForActionResult } = broadcastParams;
+  const { isFillAction, shouldAutoSubmit, action: broadcastAction, waitForActionResult } = broadcastParams;
 
   try {
     const activePanels = getActivePanels(panels);
@@ -3593,7 +3595,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
         const counts = countAttachmentKinds(timeoutItems);
         const panelTimeoutMs = isFillAction
           ? getPanelActionResultTimeoutMs(counts)
-          : 8000;
+          : (shouldAutoSubmit
+            ? PANEL_TEXT_SEND_ACTION_RESULT_TIMEOUT_MS
+            : PANEL_TEXT_FILL_ACTION_RESULT_TIMEOUT_MS);
 
         return sendToPanel(
           panel,
@@ -3605,6 +3609,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
           panelTimeoutMs,
           {
             isFillAction,
+            action: broadcastAction,
             waitForActionResult,
             fallbackAttachments
           }
@@ -3797,6 +3802,7 @@ export async function broadcastMessage(text, autoSubmit = true) {
     const totalSuccessful = panelSuccessful;
     const totalCount = targetPanels.length;
     const failed = totalCount - totalSuccessful;
+    const failedResults = normalizedResults.filter(result => !result?.ok);
 
     // Update status
     if (failed === 0) {
@@ -3806,11 +3812,31 @@ export async function broadcastMessage(text, autoSubmit = true) {
       setSendStatus(statusText, 'send-status success', { durationMs: 3000 });
     } else if (totalSuccessful > 0) {
       const statusText = shouldAutoSubmit
-        ? `Sent to ${totalSuccessful}/${totalCount}`
-        : `Filled ${totalSuccessful}/${totalCount}`;
+        ? `Sent to ${totalSuccessful}/${totalCount}; ${failed} failed`
+        : `Filled ${totalSuccessful}/${totalCount}; ${failed} failed`;
       setSendStatus(statusText, 'send-status partial', { durationMs: 3000 });
     } else {
       setSendStatus(shouldAutoSubmit ? 'Failed to send' : 'Failed to fill', 'send-status error', { durationMs: 3000 });
+    }
+
+    if (failed > 0) {
+      const failedLabels = failedResults.map(
+        result => getProviderById(result.provider)?.name || result.provider
+      );
+      const failedDetails = failedResults.map(
+        result => `${result.provider}:${result.reason || 'injection-error'}`
+      );
+      console.warn(
+        `[Multi-Panel] ${shouldAutoSubmit ? 'Send' : 'Fill'} failed for panels: ${failedDetails.join(', ')}`
+      );
+      if (failedLabels.length > 0) {
+        const listStr = formatProviderList(failedLabels, getSnapshotLocale());
+        showToast(
+          shouldAutoSubmit
+            ? `Failed to send: ${listStr}`
+            : `Failed to fill: ${listStr}`
+        );
+      }
     }
 
     if (shouldAutoSubmit && totalSuccessful > 0) {
@@ -3821,8 +3847,9 @@ export async function broadcastMessage(text, autoSubmit = true) {
       rememberSnapshotPrompt(text);
     }
 
-    // Clear input and save history
-    if (totalSuccessful > 0) {
+    // Only clear unified input when every targeted panel succeeded so users
+    // never lose their prompt after a partial or total failure.
+    if (failed === 0 && totalSuccessful > 0) {
       document.getElementById('unified-input').value = '';
       resizeTextarea();
 
@@ -3865,6 +3892,7 @@ export async function sendToPanel(
 
   const isFillAction = options.isFillAction === true;
   const waitForActionResult = options.waitForActionResult === true;
+  const action = options.action || (autoSubmit ? 'submit' : 'fill');
   const fallbackAttachments = Array.isArray(options.fallbackAttachments) && options.fallbackAttachments.length > 0
     ? options.fallbackAttachments
     : (Array.isArray(options.fallbackImages) && options.fallbackImages.length > 0
@@ -3880,7 +3908,7 @@ export async function sendToPanel(
       requestId,
       expectedImageIds: expectedAttachmentIds,
       ...(includeAttachmentProtocol ? { expectedAttachmentIds } : {}),
-      action: 'fill',
+      action,
       timeoutMs
     })
     : null;
@@ -3909,8 +3937,8 @@ export async function sendToPanel(
       ...(fallbackAttachmentsPayload ? { fallbackAttachments: fallbackAttachmentsPayload } : {}),
       autoSubmit,
       requestId,
-      action: waitForActionResult ? 'fill' : undefined,
-      retry: waitForActionResult ? isRetry : undefined,
+      action: waitForActionResult ? action : undefined,
+      retry: waitForActionResult && isFillAction ? isRetry : undefined,
       providerMode: getPanelProviderMode(panel),
       context: 'multi-panel'
     });

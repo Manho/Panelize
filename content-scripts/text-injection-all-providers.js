@@ -127,6 +127,7 @@
     UNSUPPORTED: 'unsupported',
     TYPE_NOT_ACCEPTED: 'type-not-accepted',
     PREVIEW_TIMEOUT: 'preview-timeout',
+    SUBMIT_FAILED: 'submit-failed',
     INJECTION_ERROR: 'injection-error'
   });
   let googleSearchReplaceOnNextFill = true;
@@ -1709,8 +1710,12 @@
       return false;
     }
 
-    const nextValue = buildGoogleSearchFillValue(input.value || '', text);
+    const beforeText = input.value || '';
+    const nextValue = buildGoogleSearchFillValue(beforeText, text);
     setFormControlValue(input, nextValue);
+    if (!didTextInjectionPersist(input, text, beforeText) && input.value !== nextValue) {
+      return false;
+    }
     googleSearchReplaceOnNextFill = false;
     return true;
   }
@@ -2195,17 +2200,19 @@
     return false;
   }
 
-  function scheduleAutoSubmit(provider, providerMode = null) {
+  function scheduleAutoSubmit(provider, providerMode = null, onComplete = null) {
     const initialDelay = SLOW_COMPOSER_PROVIDERS.has(provider) ? 800 : 500;
     const extraRetryDelays = SLOW_COMPOSER_PROVIDERS.has(provider) ? [400, 800, 1200] : [];
 
     setTimeout(() => {
       const waitForSlowControl = hasDisabledSlowSendControl(provider);
       if (clickSendButton(provider, providerMode, { allowEnterFallback: !waitForSlowControl })) {
+        onComplete?.(true);
         return;
       }
       if (!waitForSlowControl || extraRetryDelays.length === 0) {
         console.warn('[Text Injection] Failed to click send button for', provider);
+        onComplete?.(false);
         return;
       }
 
@@ -2218,8 +2225,10 @@
           const isLastAttempt = index === extraRetryDelays.length - 1;
           if (clickSendButton(provider, providerMode, { allowEnterFallback: isLastAttempt })) {
             settled = true;
+            onComplete?.(true);
           } else if (isLastAttempt) {
             console.warn('[Text Injection] Failed to click send button for', provider);
+            onComplete?.(false);
           }
         }, retryOffset);
       });
@@ -3017,6 +3026,81 @@
     return false;
   }
 
+  function readInputTextForVerification(element) {
+    if (!element) {
+      return '';
+    }
+    const isFormControl = element.tagName === 'TEXTAREA' || element.tagName === 'INPUT';
+    return isFormControl ? String(element.value || '') : readContentEditableBlockText(element);
+  }
+
+  function normalizeVerificationText(value) {
+    return String(value || '').replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ');
+  }
+
+  function didTextInjectionPersist(element, text, beforeText) {
+    if (!element || typeof text !== 'string') {
+      return false;
+    }
+    if (inputEndsWithText(element, text)) {
+      return true;
+    }
+    const normalizedBefore = normalizeVerificationText(beforeText);
+    const normalizedAfter = normalizeVerificationText(readInputTextForVerification(element));
+    if (!normalizedAfter.trim() || normalizedAfter === normalizedBefore) {
+      return false;
+    }
+    const trimmedTarget = normalizeVerificationText(text).trim();
+    if (trimmedTarget && normalizedAfter.includes(trimmedTarget)) {
+      return true;
+    }
+    return normalizedAfter.length > normalizedBefore.length;
+  }
+
+  function dispatchSyntheticBeforeInput(element, text) {
+    if (typeof InputEvent !== 'function') {
+      return false;
+    }
+    try {
+      const beforeInputEvent = new InputEvent('beforeinput', {
+        inputType: 'insertText',
+        data: text,
+        bubbles: true,
+        cancelable: true,
+        composed: true
+      });
+      return !element.dispatchEvent(beforeInputEvent);
+    } catch {
+      return false;
+    }
+  }
+
+  function dispatchSyntheticPlainTextPaste(element, text) {
+    if (typeof DataTransfer !== 'function' || typeof ClipboardEvent !== 'function') {
+      return false;
+    }
+    try {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', text);
+      const pasteEvent = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clipboardData: dataTransfer
+      });
+      if (!pasteEvent.clipboardData) {
+        Object.defineProperty(pasteEvent, 'clipboardData', {
+          configurable: true,
+          value: dataTransfer
+        });
+      }
+      element.dispatchEvent(pasteEvent);
+      return Boolean(pasteEvent.defaultPrevented);
+    } catch {
+      return false;
+    }
+  }
+
   // Inject text into an element (textarea or contenteditable)
   function injectTextIntoElement(element, text, provider = null) {
     if (!element || !text || typeof text !== 'string' || text.trim() === '') {
@@ -3032,12 +3116,15 @@
         return false;
       }
 
+      const beforeText = readInputTextForVerification(element);
+
       if (isTextarea) {
         // For textarea/input elements
         const currentValue = element.value || '';
         const newValue = currentValue + text;
 
         setFormControlValue(element, newValue);
+        return didTextInjectionPersist(element, text, beforeText);
       } else {
         // For contenteditable elements - append text without clearing existing content
         safeFocusElement(element);
@@ -3058,15 +3145,7 @@
         if (provider === 'qwen-cn') {
           // Qwen China uses Slate's beforeinput handler as its source of truth.
           // A DOM-only insertion is visible but leaves the send control disabled.
-          const beforeInputEvent = new InputEvent('beforeinput', {
-            inputType: 'insertText',
-            data: text,
-            bubbles: true,
-            cancelable: true,
-            composed: true
-          });
-
-          if (!element.dispatchEvent(beforeInputEvent)) {
+          if (dispatchSyntheticBeforeInput(element, text)) {
             return true;
           }
         }
@@ -3078,25 +3157,10 @@
           // Lexical insert the full text atomically, falling back cleanly when unhandled.
           try {
             if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
-              const beforeText = element.textContent || '';
-              const dataTransfer = new DataTransfer();
-              dataTransfer.setData('text/plain', text);
-              const pasteEvent = new ClipboardEvent('paste', {
-                bubbles: true,
-                cancelable: true,
-                composed: true,
-                clipboardData: dataTransfer
-              });
-              if (!pasteEvent.clipboardData) {
-                Object.defineProperty(pasteEvent, 'clipboardData', {
-                  configurable: true,
-                  value: dataTransfer
-                });
-              }
-              element.dispatchEvent(pasteEvent);
-              if (pasteEvent.defaultPrevented) {
+              const beforeRawText = element.textContent || '';
+              if (dispatchSyntheticPlainTextPaste(element, text)) {
                 queueMicrotask(() => {
-                  if ((element.textContent || '') !== beforeText) {
+                  if ((element.textContent || '') !== beforeRawText) {
                     return;
                   }
                   let fallbackInserted = false;
@@ -3105,7 +3169,7 @@
                   } catch {
                     // Ignore unsupported execCommand fallback
                   }
-                  if (!fallbackInserted && (element.textContent || '') === beforeText) {
+                  if (!fallbackInserted && (element.textContent || '') === beforeRawText) {
                     element.appendChild(document.createTextNode(text));
                     element.dispatchEvent(new Event('input', { bubbles: true }));
                   }
@@ -3119,18 +3183,50 @@
         }
 
         // Use execCommand insertText to append - works well with ProseMirror/Lexical/Quill
+        const hasExecCommand = typeof document.execCommand === 'function';
         let inserted = false;
-        try {
-          inserted = document.execCommand('insertText', false, text);
-        } catch (e) {
-          // execCommand not available in some contexts
+        if (hasExecCommand) {
+          try {
+            inserted = document.execCommand('insertText', false, text);
+          } catch (e) {
+            // execCommand not available in some contexts
+          }
         }
 
-        if (!inserted) {
+        let persisted = inserted && didTextInjectionPersist(element, text, beforeText);
+
+        if (!persisted && provider === 'chatgpt') {
+          // ChatGPT's ProseMirror editor can reject unfocused execCommand or
+          // drop bare top-level text nodes. Try controlled beforeinput / paste
+          // fallbacks and require readback verification.
+          const beforeInputHandled = dispatchSyntheticBeforeInput(element, text);
+          persisted = didTextInjectionPersist(element, text, beforeText);
+
+          if (!persisted) {
+            const pasteHandled = dispatchSyntheticPlainTextPaste(element, text);
+            persisted = didTextInjectionPersist(element, text, beforeText);
+
+            // In layout-less DOM test environments where execCommand is absent
+            // and no editor listener handles beforeinput/paste, fall back to
+            // DOM text insertion and still verify readback. In real browsers
+            // where execCommand exists, never fake success with a bare text node.
+            if (!persisted && !hasExecCommand && !beforeInputHandled && !pasteHandled) {
+              const textNode = document.createTextNode(text);
+              element.appendChild(textNode);
+              element.dispatchEvent(new Event('input', { bubbles: true }));
+              persisted = didTextInjectionPersist(element, text, beforeText);
+            }
+          }
+        } else if (!persisted) {
           // Fallback: manually append text node
           const textNode = document.createTextNode(text);
           element.appendChild(textNode);
           element.dispatchEvent(new Event('input', { bubbles: true }));
+          persisted = didTextInjectionPersist(element, text, beforeText);
+        }
+
+        if (!persisted) {
+          return false;
         }
 
         // Ensure cursor is at the end after insertion
@@ -3153,13 +3249,16 @@
     }
   }
 
-  function handleGoogleTextInjection(text, autoSubmit, providerMode) {
+  function handleGoogleTextInjection(text, autoSubmit, providerMode, onSubmitComplete = null) {
     const normalizedMode = normalizeGoogleProviderMode(providerMode);
 
     if (normalizedMode === GOOGLE_PROVIDER_MODE_SEARCH) {
       const success = fillGoogleSearchInput(text);
       if (success && autoSubmit) {
-        setTimeout(() => clickGoogleSendButton(normalizedMode), 100);
+        setTimeout(() => {
+          const submitted = clickGoogleSendButton(normalizedMode);
+          onSubmitComplete?.(submitted);
+        }, 100);
       }
       return success;
     }
@@ -3169,9 +3268,12 @@
       return false;
     }
 
-    const success = injectTextIntoElement(input, text);
+    const success = injectTextIntoElement(input, text, 'google');
     if (success && autoSubmit) {
-      setTimeout(() => clickGoogleSendButton(normalizedMode), 500);
+      setTimeout(() => {
+        const submitted = clickGoogleSendButton(normalizedMode);
+        onSubmitComplete?.(submitted);
+      }, 500);
     }
     return success;
   }
@@ -7807,33 +7909,48 @@
     if (event.data.type !== 'INJECT_TEXT') {
       return;
     }
-    if (detectProvider() === 'chatgpt' && chatgptActiveClearMatchSentOnly) {
+    const provider = detectProvider();
+    if (provider === 'chatgpt' && chatgptActiveClearMatchSentOnly) {
       clearChatgptComposerDraftOnce({ matchSentOnly: true, focus: false });
     }
     cancelChatgptNewChatComposerClear();
+
+    const autoSubmit = event.data.autoSubmit === true;
+    const context = event.data.context;
+    const requestId = event.data.requestId;
+
+    // Security check: Only allow autoSubmit from multi-panel context
+    // This prevents other contexts from accidentally auto-submitting when
+    // multi-panel sends messages to its iframes
+    const shouldAutoSubmit = autoSubmit && context === 'multi-panel';
+    const resultAction = event.data.action === 'submit' || (event.data.action === undefined && shouldAutoSubmit)
+      ? 'submit'
+      : 'fill';
+    const shouldReportResult = Boolean(requestId && context === 'multi-panel' && provider);
+    let resultReported = false;
+    const reportTextActionResult = (result) => {
+      if (!shouldReportResult || resultReported) {
+        return;
+      }
+      resultReported = true;
+      postMultiPanelActionResult(requestId, provider, result, resultAction);
+    };
 
     // Validate text payload
     const text = event.data.text;
     if (!text || typeof text !== 'string' || text.length === 0) {
       console.warn('[Text Injection] Invalid text payload');
+      reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.INJECTION_ERROR });
       return;
     }
 
     // Sanity check: reject extremely large payloads (> 1MB)
     if (text.length > 1048576) {
       console.error('[Text Injection] Text payload too large:', text.length, 'bytes');
+      reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.INJECTION_ERROR });
       return;
     }
 
-    const autoSubmit = event.data.autoSubmit === true;
-    const context = event.data.context;
-
-    // Security check: Only allow autoSubmit from multi-panel context
-    // This prevents other contexts from accidentally auto-submitting when
-    // multi-panel sends messages to its iframes
-    const shouldAutoSubmit = autoSubmit && context === 'multi-panel';
-
-    const provider = detectProvider();
     if (!provider) {
       console.warn('Unknown provider, cannot inject text');
       return;
@@ -7843,32 +7960,53 @@
       ? normalizeGoogleProviderMode(event.data.providerMode)
       : null;
 
-    if (event.data.requestId) {
-      startMultiPanelUserInteractionTracking(event.data.requestId, provider);
+    if (requestId) {
+      startMultiPanelUserInteractionTracking(requestId, provider);
     } else {
       stopMultiPanelUserInteractionTracking();
     }
     if (provider === 'chatgpt' || provider === 'aistudio') {
-      if (shouldAutoSubmit && event.data.requestId) {
-        startChatgptSendTracking(event.data.requestId, provider);
+      if (shouldAutoSubmit && requestId) {
+        startChatgptSendTracking(requestId, provider);
       } else {
         stopChatgptSendTracking();
       }
     }
 
+    const handleSubmitCompletion = (submitted) => {
+      reportTextActionResult(
+        submitted
+          ? { ok: true }
+          : { ok: false, reason: IMAGE_INJECTION_REASONS.SUBMIT_FAILED }
+      );
+    };
+
     if (provider === 'google') {
-      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode);
+      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
       if (success) {
         console.log('[Text Injection] Text injected into Google using mode:', providerMode);
+        if (!shouldAutoSubmit) {
+          reportTextActionResult({ ok: true });
+        }
         return;
       }
 
       console.warn('[Text Injection] Google editor not found on first try, retrying...');
+      let googleInjected = false;
       [500, 1000].forEach((delay, index, delays) => {
         setTimeout(() => {
-          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode);
-          if (!retried && index === delays.length - 1) {
+          if (googleInjected) {
+            return;
+          }
+          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
+          if (retried) {
+            googleInjected = true;
+            if (!shouldAutoSubmit) {
+              reportTextActionResult({ ok: true });
+            }
+          } else if (index === delays.length - 1) {
             console.error('[Text Injection] Google editor not found after retries');
+            reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND });
           }
         }, delay);
       });
@@ -7877,6 +8015,7 @@
 
     if (!getProviderInputSelectors(provider)) {
       console.warn('No selectors configured for provider:', provider);
+      reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND });
       return;
     }
 
@@ -7890,32 +8029,46 @@
 
         // Auto-submit if requested (only from multi-panel context)
         if (shouldAutoSubmit) {
-          scheduleAutoSubmit(provider, providerMode);
+          scheduleAutoSubmit(provider, providerMode, handleSubmitCompletion);
+        } else {
+          reportTextActionResult({ ok: true });
         }
       } else {
         console.error(`[Text Injection] Failed to inject text into ${provider}`);
+        reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.INJECTION_ERROR });
       }
     } else {
       console.warn(`[Text Injection] ${provider} editor not found on first try, retrying...`);
       // Retry after a short delay in case page is still loading
       // Use multiple retries for DeepSeek
       const retryDelays = provider === 'deepseek' ? [1000, 2000] : [1000];
+      let retryInjected = false;
 
       retryDelays.forEach((delay, index) => {
         setTimeout(() => {
+          if (retryInjected) {
+            return;
+          }
           const retryElement = findProviderInput(provider);
           if (retryElement) {
             const success = injectTextIntoElement(retryElement, text, provider);
             if (success) {
+              retryInjected = true;
               console.log('[Text Injection] Text injected on retry into', provider);
               if (shouldAutoSubmit) {
-                scheduleAutoSubmit(provider, providerMode);
+                scheduleAutoSubmit(provider, providerMode, handleSubmitCompletion);
+              } else {
+                reportTextActionResult({ ok: true });
               }
+            } else if (index === retryDelays.length - 1) {
+              console.error(`[Text Injection] Failed to inject text on retry into ${provider}`);
+              reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.INJECTION_ERROR });
             }
           } else if (index === retryDelays.length - 1) {
             console.error(`[Text Injection] ${provider} editor not found after ${retryDelays.length} retries`);
             console.error('[Text Injection] Available textareas:', document.querySelectorAll('textarea'));
             console.error('[Text Injection] Available contenteditable:', document.querySelectorAll('[contenteditable="true"]'));
+            reportTextActionResult({ ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND });
           }
         }, delay);
       });

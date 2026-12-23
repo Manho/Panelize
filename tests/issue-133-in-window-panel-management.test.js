@@ -332,7 +332,32 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       const iframe = panelEl.querySelector('iframe');
       const fakeWindow = {
         marker: providerId,
-        postMessage: vi.fn(),
+        postMessage: vi.fn((message, targetOrigin) => {
+          if (
+            message?.type === 'INJECT_TEXT' &&
+            message?.context === 'multi-panel' &&
+            message?.requestId &&
+            typeof targetOrigin === 'string' &&
+            targetOrigin.startsWith('https://')
+          ) {
+            queueMicrotask(() => {
+              window.dispatchEvent(
+                new MessageEvent('message', {
+                  source: fakeWindow,
+                  origin: targetOrigin,
+                  data: {
+                    type: 'PANELIZE_ACTION_RESULT',
+                    context: 'multi-panel-action-result',
+                    requestId: message.requestId,
+                    provider: providerId,
+                    action: message.action || (message.autoSubmit ? 'submit' : 'fill'),
+                    status: 'succeeded',
+                  },
+                })
+              );
+            });
+          }
+        }),
       };
       Object.defineProperty(iframe, 'contentWindow', {
         configurable: true,
