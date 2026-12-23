@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.2 - 2026-12-23
+- Fix silent first-turn Send All misses on zero-state Gemini panels by bounding cross-origin iframe `requestIdleCallback` starvation (including `timeout: 0` callbacks) during initial hydration (#154, #155).
+- Scope Gemini send-button discovery to the active composer, exclude localized stop-generation controls across supported languages (including Italian and Russian), and verify actual submission landing before reporting success (#154, #155).
+- Preserve full-failure plain-text retry state and prevent duplicate prompt text from being appended when retrying Send All on single-panel or all-failed sessions (#154, #155).
+
 ## 2.4.1 - 2026-12-23
 - Require real per-panel acknowledgements and DOM readback verification for plain-text Fill and Send All across built-in, Custom Web, and Custom API panels instead of clearing drafts optimistically (#151, #152).
 - Keep the shared draft intact on partial or full plain-text failure, scope retry actions strictly to failed panels, and preserve newly typed input if earlier acknowledgements settle concurrently (#151, #152).
