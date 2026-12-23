@@ -571,23 +571,33 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
       expect(status.textContent).toBe('Sent to 1/2; 1 failed');
       expect(status.className).toContain('partial');
       expect(input.value).toBe('Retry only failed panel');
-      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
-      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: undefined }),
+        expect.any(String)
+      );
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: undefined }),
+        expect.any(String)
+      );
 
-      // Round 2: Same draft clicked again while ChatGPT now succeeds -> Gemini is NOT re-sent!
+      // Round 2: Same draft clicked again while ChatGPT now succeeds -> Gemini is NOT re-sent,
+      // and ChatGPT receives retry: true so already-present draft text is not duplicated!
       byProvider.chatgpt.fakeWindow.postMessage.mockClear();
       byProvider.gemini.fakeWindow.postMessage.mockClear();
       byProvider.chatgpt.behavior.shouldSucceed = true;
 
       await mod.broadcastMessage(input.value, true);
 
-      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: true }),
+        expect.any(String)
+      );
       expect(byProvider.gemini.fakeWindow.postMessage).not.toHaveBeenCalled();
       expect(status.textContent).toBe('Sent to 1 AI');
       expect(status.className).toContain('success');
       expect(input.value).toBe('');
 
-      // Round 3: Partial failure followed by editing #unified-input invalidates retry state -> both panels targeted
+      // Round 3: Partial failure followed by editing #unified-input invalidates retry state -> both panels targeted with retry: undefined
       byProvider.chatgpt.behavior.shouldSucceed = false;
       input.value = 'First draft';
       await mod.broadcastMessage(input.value, false);
@@ -600,8 +610,14 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
       input.dispatchEvent(new Event('input', { bubbles: true }));
 
       await mod.broadcastMessage(input.value, false);
-      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
-      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: undefined }),
+        expect.any(String)
+      );
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: undefined }),
+        expect.any(String)
+      );
       expect(status.textContent).toBe('Filled 2 inputs');
       expect(input.value).toBe('');
     });

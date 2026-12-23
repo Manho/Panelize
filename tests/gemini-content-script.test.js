@@ -417,4 +417,123 @@ describe('Gemini content script integration', () => {
       expect.any(String)
     );
   });
+
+  it('skips duplicate text injection on retry INJECT_TEXT when composer already ends with prompt, while keeping normal repeated Fill appending (P1-1)', async () => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    const { editor, sendButton } = createGeminiDom({ sendLabel: 'Send message' });
+    const submittedTexts = [];
+    sendButton.addEventListener('click', () => {
+      submittedTexts.push(editor.textContent.trim());
+      editor.innerHTML = '<p><br></p>';
+    });
+
+    // Simulate previous failed submit leaving prompt text in Gemini composer
+    editor.innerHTML = '<p>Single copy prompt</p>';
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Single copy prompt',
+      autoSubmit: true,
+      action: 'submit',
+      retry: true,
+      requestId: 'req-gemini-retry-dedupe',
+      context: 'multi-panel',
+    });
+
+    // Must NOT have duplicated text into "Single copy promptSingle copy prompt"
+    expect(editor.textContent.trim()).toBe('Single copy prompt');
+
+    await vi.advanceTimersByTimeAsync(600);
+    expect(submittedTexts).toEqual(['Single copy prompt']);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-gemini-retry-dedupe',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'succeeded',
+      }),
+      expect.any(String)
+    );
+
+    // Normal consecutive Fill (without retry: true) still appends normally
+    fakeHost.postMessage.mockClear();
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Chunk ',
+      autoSubmit: false,
+      action: 'fill',
+      requestId: 'req-fill-1',
+      context: 'multi-panel',
+    });
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Chunk ',
+      autoSubmit: false,
+      action: 'fill',
+      requestId: 'req-fill-2',
+      context: 'multi-panel',
+    });
+    expect(editor.textContent).toBe('Chunk Chunk ');
+  });
+
+  it('does not treat a pre-existing Stop/Cancel control inside composer as new submit landing (P2-1)', async () => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    document.body.innerHTML = `
+      <div class="input-area-container">
+        <div class="ql-editor" contenteditable="true" role="textbox"></div>
+        <button id="unrelated-cancel" type="button" aria-label="Cancel upload">Cancel</button>
+        <button id="gemini-send" type="button" aria-label="Send message">
+          <mat-icon fonticon="arrow_upward"></mat-icon>
+        </button>
+      </div>
+    `;
+    const editor = document.querySelector('.ql-editor');
+    const unrelatedCancel = document.getElementById('unrelated-cancel');
+    const sendButton = document.getElementById('gemini-send');
+    [editor, unrelatedCancel, sendButton].forEach(markVisible);
+
+    const sendClickSpy = vi.fn(); // Click does NOT land
+    sendButton.addEventListener('click', sendClickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Check pre-existing cancel control',
+      autoSubmit: true,
+      action: 'submit',
+      requestId: 'req-preexisting-stop',
+      context: 'multi-panel',
+    });
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+
+    // Must NOT immediately falsely succeed because #unrelated-cancel already existed before click
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fakeHost.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PANELIZE_ACTION_RESULT', requestId: 'req-preexisting-stop' }),
+      expect.any(String)
+    );
+
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-preexisting-stop',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'failed',
+        reason: 'submit-failed',
+      }),
+      expect.any(String)
+    );
+  });
 });

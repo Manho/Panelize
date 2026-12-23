@@ -2251,6 +2251,17 @@
     return false;
   }
 
+  function hasGeminiStopOrCancelControl(root = null) {
+    const composerRoot = root || getGeminiComposerRoot(findProviderInput('gemini')) || document;
+    const candidates = composerRoot.querySelectorAll('button, gem-icon-button');
+    for (const candidate of candidates) {
+      if (isVisibleElement(candidate) && isGeminiStopOrCancelButton(candidate)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function captureGeminiSubmitBaseline() {
     const editor = findProviderInput('gemini');
     const beforeText = editor ? readInputTextForVerification(editor).trim() : '';
@@ -2264,20 +2275,10 @@
       editor,
       beforeText,
       beforeHasAttachments,
+      beforeHasStopControl: hasGeminiStopOrCancelControl(composerRoot),
       beforeUserQueries: document.querySelectorAll('user-query').length,
       beforePath: window.location.pathname
     };
-  }
-
-  function hasGeminiStopOrCancelControl() {
-    const composerRoot = getGeminiComposerRoot(findProviderInput('gemini')) || document;
-    const candidates = composerRoot.querySelectorAll('button, gem-icon-button');
-    for (const candidate of candidates) {
-      if (isVisibleElement(candidate) && isGeminiStopOrCancelButton(candidate)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   function didGeminiSubmissionLand(baseline) {
@@ -2289,7 +2290,12 @@
       return true;
     }
 
-    if (hasGeminiStopOrCancelControl()) {
+    const currentEditor = (baseline.editor && baseline.editor.isConnected)
+      ? baseline.editor
+      : findProviderInput('gemini');
+    const composerRoot = getGeminiComposerRoot(currentEditor);
+
+    if (!baseline.beforeHasStopControl && hasGeminiStopOrCancelControl(composerRoot)) {
       return true;
     }
 
@@ -2298,9 +2304,6 @@
     }
 
     if (baseline.beforeText.length > 0) {
-      const currentEditor = (baseline.editor && baseline.editor.isConnected)
-        ? baseline.editor
-        : findProviderInput('gemini');
       if (currentEditor && readInputTextForVerification(currentEditor).trim() === '') {
         return true;
       }
@@ -3396,11 +3399,18 @@
     }
   }
 
-  function handleGoogleTextInjection(text, autoSubmit, providerMode, onSubmitComplete = null) {
+  function handleGoogleTextInjection(
+    text,
+    autoSubmit,
+    providerMode,
+    onSubmitComplete = null,
+    { skipIfAlreadyPresent = false } = {}
+  ) {
     const normalizedMode = normalizeGoogleProviderMode(providerMode);
 
     if (normalizedMode === GOOGLE_PROVIDER_MODE_SEARCH) {
-      const success = fillGoogleSearchInput(text);
+      const input = findGoogleInput(normalizedMode);
+      const success = (skipIfAlreadyPresent && inputEndsWithText(input, text)) || fillGoogleSearchInput(text);
       if (success && autoSubmit) {
         setTimeout(() => {
           const submitted = clickGoogleSendButton(normalizedMode);
@@ -3415,7 +3425,8 @@
       return false;
     }
 
-    const success = injectTextIntoElement(input, text, 'google');
+    const success = (skipIfAlreadyPresent && inputEndsWithText(input, text)) ||
+      injectTextIntoElement(input, text, 'google');
     if (success && autoSubmit) {
       setTimeout(() => {
         const submitted = clickGoogleSendButton(normalizedMode);
@@ -8079,6 +8090,7 @@
     cancelChatgptNewChatComposerClear();
 
     const autoSubmit = event.data.autoSubmit === true;
+    const isRetry = event.data.retry === true;
     const context = event.data.context;
     const requestId = event.data.requestId;
 
@@ -8145,7 +8157,9 @@
     };
 
     if (provider === 'google') {
-      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
+      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion, {
+        skipIfAlreadyPresent: isRetry
+      });
       if (success) {
         console.log('[Text Injection] Text injected into Google using mode:', providerMode);
         if (!shouldAutoSubmit) {
@@ -8161,7 +8175,9 @@
           if (googleInjected) {
             return;
           }
-          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
+          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion, {
+            skipIfAlreadyPresent: isRetry
+          });
           if (retried) {
             googleInjected = true;
             if (!shouldAutoSubmit) {
@@ -8186,9 +8202,15 @@
     const element = findProviderInput(provider);
 
     if (element) {
-      const success = injectTextIntoElement(element, text, provider);
+      const alreadyPresent = isRetry && inputEndsWithText(element, text);
+      const success = alreadyPresent || injectTextIntoElement(element, text, provider);
       if (success) {
-        console.log('[Text Injection] Text injected into', provider);
+        console.log(
+          alreadyPresent
+            ? '[Text Injection] Skipping duplicate retry injection; text already present in'
+            : '[Text Injection] Text injected into',
+          provider
+        );
 
         // Auto-submit if requested (only from multi-panel context)
         if (shouldAutoSubmit) {
@@ -8214,10 +8236,16 @@
           }
           const retryElement = findProviderInput(provider);
           if (retryElement) {
-            const success = injectTextIntoElement(retryElement, text, provider);
+            const alreadyPresent = isRetry && inputEndsWithText(retryElement, text);
+            const success = alreadyPresent || injectTextIntoElement(retryElement, text, provider);
             if (success) {
               retryInjected = true;
-              console.log('[Text Injection] Text injected on retry into', provider);
+              console.log(
+                alreadyPresent
+                  ? '[Text Injection] Skipping duplicate retry injection on retry; text already present in'
+                  : '[Text Injection] Text injected on retry into',
+                provider
+              );
               if (shouldAutoSubmit) {
                 scheduleAutoSubmit(provider, providerMode, handleSubmitCompletion);
               } else {

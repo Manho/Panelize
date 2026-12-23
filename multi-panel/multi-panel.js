@@ -3574,7 +3574,10 @@ export async function broadcastMessage(text, autoSubmit = true) {
     const panelResults = await Promise.allSettled(
       targetPanels.map(panel => {
         const wasPanelFailed = previousFailedPanelIds.has(panel.id);
-        const isPanelRetry = wasPanelFailed;
+        const wasTextRetryPanel = Boolean(
+          isValidTextRetry && textRetryState?.failedPanelIds?.has(panel.id)
+        );
+        const isPanelRetry = wasPanelFailed || wasTextRetryPanel;
         const panelSupportsAttachments = supportsImageUpload(panel.providerId);
         let panelAttachments = [];
         let fallbackAttachments = null;
@@ -3983,7 +3986,7 @@ export async function sendToPanel(
       autoSubmit,
       requestId,
       action: waitForActionResult ? action : undefined,
-      retry: waitForActionResult && isFillAction ? isRetry : undefined,
+      retry: waitForActionResult && (isFillAction || isRetry) ? isRetry : undefined,
       providerMode: getPanelProviderMode(panel),
       context: 'multi-panel'
     });

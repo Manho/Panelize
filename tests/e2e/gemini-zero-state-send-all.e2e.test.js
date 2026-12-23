@@ -119,10 +119,10 @@ test('Gemini stalled submit reports partial failure, preserves #unified-input, a
     expect(geminiState1.sentTexts).toEqual([]);
     await expect(geminiEditor).toContainText('Verify honest Gemini submit failure');
 
-    // Once Gemini can submit again, clicking Send All retries ONLY Gemini (ChatGPT is not re-sent).
+    // Once Gemini can submit again, clicking Send All retries ONLY Gemini WITHOUT clearing its
+    // retained draft first — proving retry skips duplicate injection and submits a single copy!
     await getGeminiFrame().evaluate(() => {
       window.__geminiZeroState.stallSubmit = false;
-      document.querySelector('.ql-editor').innerHTML = '<p><br></p>';
     });
     await page.locator('#send-all-btn').click();
 
