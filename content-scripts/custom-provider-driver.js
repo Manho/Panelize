@@ -2643,7 +2643,8 @@
   }
 
   async function handleInjectText(eventData, providerId) {
-    const { text, autoSubmit, context, requestId, action } = eventData;
+    const { text, autoSubmit, context, requestId, action, retry } = eventData;
+    const isRetry = retry === true;
     const shouldAutoSubmit = autoSubmit === true && context === MULTI_PANEL_CONTEXT;
     const resultAction = action === 'submit' || (action === undefined && shouldAutoSubmit)
       ? 'submit'
@@ -2681,7 +2682,9 @@
       return;
     }
 
-    const injected = await injectTextIntoComposer(composer, text);
+    const injected = await injectTextIntoComposer(composer, text, {
+      skipIfAlreadyPresent: isRetry,
+    });
     if (injected && shouldAutoSubmit) {
       // Allow reactive UI state (Svelte/React/ProseMirror) a brief tick to enable the send control.
       await sleep(80);

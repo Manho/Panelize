@@ -111,6 +111,10 @@
   const MULTI_PANEL_USER_INTERACTION_TRACKING_TIMEOUT_MS = 90000;
   const TEMP_CHAT_POLL_INTERVAL_MS = 200;
   const TEMP_CHAT_POLL_TIMEOUT_MS = 1200;
+  const GEMINI_SUBMIT_VERIFY_POLL_INTERVAL_MS = 100;
+  const GEMINI_SUBMIT_VERIFY_TIMEOUT_MS = 2000;
+  const GEMINI_STOP_CONTROL_LABEL_RE =
+    /\b(?:stop(?:\s+response|\s+generating)?|cancel(?:\s+send)?|abort)\b|停止|取消发送|取消傳送|中止|応答を停止|回答を停止|回答の生成を停止|응답\s*중지|중지|detener|arrêter|stoppen/i;
   const YUANBAO_TEMP_CHAT_CLICK_COOLDOWN_MS = 5000;
   const IMAGE_UPLOAD_PREVIEW_TIMEOUT_MS = 6000;
   const DOCUMENT_UPLOAD_PREVIEW_TIMEOUT_MS = 10000;
@@ -1644,8 +1648,40 @@
     );
   }
 
+  function isGeminiStopOrCancelButton(element) {
+    if (!element) {
+      return false;
+    }
+
+    const host = element.closest?.('gem-icon-button') || null;
+    if (
+      element.classList?.contains?.('stop') ||
+      host?.classList?.contains?.('stop') ||
+      element.querySelector?.(
+        '.stop-icon, mat-icon[fonticon="stop"], mat-icon[data-mat-icon-name="stop"], mat-icon[fonticon="stop_circle"], mat-icon[data-mat-icon-name="stop_circle"]'
+      )
+    ) {
+      return true;
+    }
+
+    const labelText = [
+      element.getAttribute?.('aria-label') || '',
+      element.getAttribute?.('mattooltip') || element.getAttribute?.('matTooltip') || '',
+      element.getAttribute?.('title') || '',
+      host?.getAttribute?.('aria-label') || ''
+    ]
+      .join(' ')
+      .trim();
+
+    return Boolean(labelText && GEMINI_STOP_CONTROL_LABEL_RE.test(labelText));
+  }
+
   function isProviderSendControlEnabled(provider, element) {
     if (!isElementEnabled(element)) {
+      return false;
+    }
+
+    if (provider === 'gemini' && isGeminiStopOrCancelButton(element)) {
       return false;
     }
 
@@ -2034,13 +2070,15 @@
     console.log('[Text Injection] Attempting to click send button for provider:', provider);
 
     // ChatGPT's send button lives in the composer's form; DeepSeek's lives in the
-    // composer ancestor. Scoping the search keeps unrelated toolbar/inline buttons
-    // from being clicked.
+    // composer ancestor; Gemini's lives in its composer root. Scoping the search
+    // keeps unrelated toolbar/inline buttons from being clicked.
     const searchRoot = provider === 'chatgpt'
       ? getChatgptComposer()?.findForm() || document
       : provider === 'deepseek'
         ? findClosestAncestorContaining(findProviderInput('deepseek'), 'div[role="button"], button') || document
-        : document;
+        : provider === 'gemini'
+          ? getGeminiComposerRoot(findProviderInput('gemini')) || document
+          : document;
 
     const hasDisabledPrimaryDeepSeekSend = provider === 'deepseek' && Boolean(
       searchRoot.querySelector('div[role="button"].ds-button--primary.ds-button--filled.ds-button--disabled')
@@ -2049,7 +2087,15 @@
     // Try each selector (unless DeepSeek's primary send button is present and disabled)
     for (const selector of hasDisabledPrimaryDeepSeekSend ? [] : selectors) {
       try {
-        const elements = searchRoot.querySelectorAll(selector);
+        const effectiveSelector = (
+          provider === 'gemini' &&
+          searchRoot !== document &&
+          searchRoot.matches?.('.input-area-container') &&
+          selector.startsWith('.input-area-container ')
+        )
+          ? selector.slice('.input-area-container '.length)
+          : selector;
+        const elements = searchRoot.querySelectorAll(effectiveSelector);
         console.log(`[Text Injection] Found ${elements.length} elements with selector:`, selector);
 
         for (const element of elements) {
@@ -2071,6 +2117,11 @@
             }
           }
           
+          // Skip hidden/offscreen Gemini candidates before clicking.
+          if (provider === 'gemini' && !isVisibleElement(targetElement)) {
+            continue;
+          }
+
           // Check if element or its parent is disabled
           if (isProviderSendControlEnabled(provider, targetElement)) {
             const chatgptCandidateText = provider === 'chatgpt'
@@ -2200,14 +2251,113 @@
     return false;
   }
 
+  function hasGeminiStopOrCancelControl(root = null) {
+    const composerRoot = root || getGeminiComposerRoot(findProviderInput('gemini')) || document;
+    const candidates = composerRoot.querySelectorAll('button, gem-icon-button');
+    for (const candidate of candidates) {
+      if (isVisibleElement(candidate) && isGeminiStopOrCancelButton(candidate)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function captureGeminiSubmitBaseline() {
+    const editor = findProviderInput('gemini');
+    const beforeText = editor ? readInputTextForVerification(editor).trim() : '';
+    const composerRoot = getGeminiComposerRoot(editor);
+    const beforeHasAttachments = Boolean(
+      composerRoot &&
+      (hasGeminiDeferredPreviewWrapper(composerRoot) ||
+        countGeminiAttachmentPreviews(composerRoot, null, { excludeRejectionUi: true }) > 0)
+    );
+    return {
+      editor,
+      beforeText,
+      beforeHasAttachments,
+      beforeHasStopControl: hasGeminiStopOrCancelControl(composerRoot),
+      beforeUserQueries: document.querySelectorAll('user-query').length,
+      beforePath: window.location.pathname
+    };
+  }
+
+  function didGeminiSubmissionLand(baseline) {
+    if (!baseline) {
+      return false;
+    }
+
+    if (document.querySelectorAll('user-query').length > baseline.beforeUserQueries) {
+      return true;
+    }
+
+    const currentEditor = (baseline.editor && baseline.editor.isConnected)
+      ? baseline.editor
+      : findProviderInput('gemini');
+    const composerRoot = getGeminiComposerRoot(currentEditor);
+
+    if (!baseline.beforeHasStopControl && hasGeminiStopOrCancelControl(composerRoot)) {
+      return true;
+    }
+
+    if (window.location.pathname !== baseline.beforePath) {
+      return true;
+    }
+
+    if (baseline.beforeText.length > 0) {
+      if (currentEditor && readInputTextForVerification(currentEditor).trim() === '') {
+        return true;
+      }
+    }
+
+    if (baseline.beforeHasAttachments && isProviderComposerCleared('gemini')) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function waitForGeminiSubmitLanding(baseline, onComplete) {
+    if (typeof onComplete !== 'function') {
+      return;
+    }
+
+    if (didGeminiSubmissionLand(baseline)) {
+      onComplete(true);
+      return;
+    }
+
+    const deadline = Date.now() + GEMINI_SUBMIT_VERIFY_TIMEOUT_MS;
+    const poll = () => {
+      if (didGeminiSubmissionLand(baseline)) {
+        onComplete(true);
+        return;
+      }
+      if (Date.now() >= deadline) {
+        console.warn('[Text Injection] Gemini submit click did not land within verification window');
+        onComplete(false);
+        return;
+      }
+      setTimeout(poll, GEMINI_SUBMIT_VERIFY_POLL_INTERVAL_MS);
+    };
+
+    setTimeout(poll, GEMINI_SUBMIT_VERIFY_POLL_INTERVAL_MS);
+  }
+
   function scheduleAutoSubmit(provider, providerMode = null, onComplete = null) {
     const initialDelay = SLOW_COMPOSER_PROVIDERS.has(provider) ? 800 : 500;
     const extraRetryDelays = SLOW_COMPOSER_PROVIDERS.has(provider) ? [400, 800, 1200] : [];
 
     setTimeout(() => {
       const waitForSlowControl = hasDisabledSlowSendControl(provider);
+      const geminiBaseline = provider === 'gemini' && typeof onComplete === 'function'
+        ? captureGeminiSubmitBaseline()
+        : null;
       if (clickSendButton(provider, providerMode, { allowEnterFallback: !waitForSlowControl })) {
-        onComplete?.(true);
+        if (geminiBaseline) {
+          waitForGeminiSubmitLanding(geminiBaseline, onComplete);
+        } else {
+          onComplete?.(true);
+        }
         return;
       }
       if (!waitForSlowControl || extraRetryDelays.length === 0) {
@@ -3249,11 +3399,18 @@
     }
   }
 
-  function handleGoogleTextInjection(text, autoSubmit, providerMode, onSubmitComplete = null) {
+  function handleGoogleTextInjection(
+    text,
+    autoSubmit,
+    providerMode,
+    onSubmitComplete = null,
+    { skipIfAlreadyPresent = false } = {}
+  ) {
     const normalizedMode = normalizeGoogleProviderMode(providerMode);
 
     if (normalizedMode === GOOGLE_PROVIDER_MODE_SEARCH) {
-      const success = fillGoogleSearchInput(text);
+      const input = findGoogleInput(normalizedMode);
+      const success = (skipIfAlreadyPresent && inputEndsWithText(input, text)) || fillGoogleSearchInput(text);
       if (success && autoSubmit) {
         setTimeout(() => {
           const submitted = clickGoogleSendButton(normalizedMode);
@@ -3268,7 +3425,8 @@
       return false;
     }
 
-    const success = injectTextIntoElement(input, text, 'google');
+    const success = (skipIfAlreadyPresent && inputEndsWithText(input, text)) ||
+      injectTextIntoElement(input, text, 'google');
     if (success && autoSubmit) {
       setTimeout(() => {
         const submitted = clickGoogleSendButton(normalizedMode);
@@ -7833,17 +7991,33 @@
           startChatgptSendTracking(event.data.requestId, provider);
         }
         console.log('[Text Injection] Triggering send for', provider);
+        const geminiBaseline = provider === 'gemini' && event.data.requestId
+          ? captureGeminiSubmitBaseline()
+          : null;
         const submitted = clickSendButton(provider, providerMode, {
           allowEnterFallback: !hasDisabledSlowSendControl(provider)
         });
-        postMultiPanelActionResult(
-          event.data.requestId,
-          provider,
-          submitted
-            ? { ok: true }
-            : { ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND },
-          'submit'
-        );
+        if (submitted && geminiBaseline) {
+          waitForGeminiSubmitLanding(geminiBaseline, (landed) => {
+            postMultiPanelActionResult(
+              event.data.requestId,
+              provider,
+              landed
+                ? { ok: true }
+                : { ok: false, reason: IMAGE_INJECTION_REASONS.SUBMIT_FAILED },
+              'submit'
+            );
+          });
+        } else {
+          postMultiPanelActionResult(
+            event.data.requestId,
+            provider,
+            submitted
+              ? { ok: true }
+              : { ok: false, reason: IMAGE_INJECTION_REASONS.CONTROL_NOT_FOUND },
+            'submit'
+          );
+        }
       }
       return;
     }
@@ -7916,6 +8090,7 @@
     cancelChatgptNewChatComposerClear();
 
     const autoSubmit = event.data.autoSubmit === true;
+    const isRetry = event.data.retry === true;
     const context = event.data.context;
     const requestId = event.data.requestId;
 
@@ -7982,7 +8157,9 @@
     };
 
     if (provider === 'google') {
-      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
+      const success = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion, {
+        skipIfAlreadyPresent: isRetry
+      });
       if (success) {
         console.log('[Text Injection] Text injected into Google using mode:', providerMode);
         if (!shouldAutoSubmit) {
@@ -7998,7 +8175,9 @@
           if (googleInjected) {
             return;
           }
-          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion);
+          const retried = handleGoogleTextInjection(text, shouldAutoSubmit, providerMode, handleSubmitCompletion, {
+            skipIfAlreadyPresent: isRetry
+          });
           if (retried) {
             googleInjected = true;
             if (!shouldAutoSubmit) {
@@ -8023,9 +8202,15 @@
     const element = findProviderInput(provider);
 
     if (element) {
-      const success = injectTextIntoElement(element, text, provider);
+      const alreadyPresent = isRetry && inputEndsWithText(element, text);
+      const success = alreadyPresent || injectTextIntoElement(element, text, provider);
       if (success) {
-        console.log('[Text Injection] Text injected into', provider);
+        console.log(
+          alreadyPresent
+            ? '[Text Injection] Skipping duplicate retry injection; text already present in'
+            : '[Text Injection] Text injected into',
+          provider
+        );
 
         // Auto-submit if requested (only from multi-panel context)
         if (shouldAutoSubmit) {
@@ -8051,10 +8236,16 @@
           }
           const retryElement = findProviderInput(provider);
           if (retryElement) {
-            const success = injectTextIntoElement(retryElement, text, provider);
+            const alreadyPresent = isRetry && inputEndsWithText(retryElement, text);
+            const success = alreadyPresent || injectTextIntoElement(retryElement, text, provider);
             if (success) {
               retryInjected = true;
-              console.log('[Text Injection] Text injected on retry into', provider);
+              console.log(
+                alreadyPresent
+                  ? '[Text Injection] Skipping duplicate retry injection on retry; text already present in'
+                  : '[Text Injection] Text injected on retry into',
+                provider
+              );
               if (shouldAutoSubmit) {
                 scheduleAutoSubmit(provider, providerMode, handleSubmitCompletion);
               } else {

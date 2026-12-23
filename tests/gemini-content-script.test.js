@@ -192,4 +192,348 @@ describe('Gemini content script integration', () => {
 
     expect(window.location.href).toBe('https://gemini.google.com/u/1/app');
   });
+
+  it('scopes Gemini send button lookup to the composer root and skips hidden candidates', () => {
+    document.body.innerHTML = `
+      <div id="stray-toolbar">
+        <button id="stray-send" type="button" aria-label="Send message">Stray</button>
+      </div>
+      <div class="input-area-container">
+        <div class="ql-editor" contenteditable="true" role="textbox"><p>hello</p></div>
+        <button id="hidden-send" type="button" aria-label="Send message" style="display: none">Hidden</button>
+        <button id="composer-send" type="button" aria-label="Send message">
+          <mat-icon fonticon="arrow_upward"></mat-icon>
+        </button>
+      </div>
+    `;
+
+    const strayBtn = document.getElementById('stray-send');
+    const editor = document.querySelector('.ql-editor');
+    const composerBtn = document.getElementById('composer-send');
+    [strayBtn, editor, composerBtn].forEach(markVisible);
+
+    const strayClickSpy = vi.fn();
+    const hiddenClickSpy = vi.fn();
+    const composerClickSpy = vi.fn();
+    strayBtn.addEventListener('click', strayClickSpy);
+    document.getElementById('hidden-send').addEventListener('click', hiddenClickSpy);
+    composerBtn.addEventListener('click', composerClickSpy);
+
+    dispatchMultiPanelMessage({ type: 'TRIGGER_SEND', context: 'multi-panel' });
+
+    expect(composerClickSpy).toHaveBeenCalledTimes(1);
+    expect(strayClickSpy).not.toHaveBeenCalled();
+    expect(hiddenClickSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['English Stop response', '<button id="btn" class="send-button" aria-label="Stop response"></button>'],
+    ['English Cancel send', '<button id="btn" class="send-button" aria-label="Cancel send"></button>'],
+    ['Chinese stop label', '<button id="btn" class="send-button" aria-label="停止回答"></button>'],
+    ['stop class on button', '<button id="btn" class="send-button stop" aria-label="Send message"></button>'],
+    ['stop class on gem-icon-button host', '<gem-icon-button class="send-button stop"><button id="btn" aria-label="Send message"></button></gem-icon-button>'],
+    ['stop mat-icon', '<button id="btn" class="send-button" aria-label="Send message"><mat-icon fonticon="stop"></mat-icon></button>'],
+  ])('excludes Gemini stop/cancel control state (%s)', (_name, buttonMarkup) => {
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    document.body.innerHTML = `
+      <div class="input-area-container">
+        <div class="ql-editor" contenteditable="true" role="textbox"><p>hello</p></div>
+        ${buttonMarkup}
+      </div>
+    `;
+    const editor = document.querySelector('.ql-editor');
+    const btn = document.getElementById('btn');
+    [editor, btn].forEach(markVisible);
+
+    const clickSpy = vi.fn();
+    btn.addEventListener('click', clickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'TRIGGER_SEND',
+      requestId: 'req-stop-guard',
+      context: 'multi-panel',
+    });
+
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-stop-guard',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'failed',
+        reason: 'control-not-found',
+      }),
+      expect.any(String)
+    );
+  });
+
+  it.each([
+    [
+      'composer text clears asynchronously',
+      (editor) => {
+        setTimeout(() => {
+          editor.innerHTML = '<p><br></p>';
+        }, 250);
+      },
+    ],
+    [
+      'user-query element mounts asynchronously',
+      () => {
+        setTimeout(() => {
+          const uq = document.createElement('user-query');
+          uq.textContent = 'hello gemini';
+          document.body.appendChild(uq);
+        }, 250);
+      },
+    ],
+    [
+      'Stop response control appears asynchronously',
+      (_editor, sendButton) => {
+        setTimeout(() => {
+          sendButton.setAttribute('aria-label', 'Stop response');
+        }, 250);
+      },
+    ],
+    [
+      'conversation pathname changes asynchronously',
+      () => {
+        setTimeout(() => {
+          window.happyDOM.setURL('https://gemini.google.com/app/conv-verified-1');
+        }, 250);
+      },
+    ],
+  ])('reports Gemini INJECT_TEXT autoSubmit succeeded once %s', async (_label, simulateLanding) => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    const { editor, sendButton } = createGeminiDom({ sendLabel: 'Send message' });
+    const sendClickSpy = vi.fn(() => simulateLanding(editor, sendButton));
+    sendButton.addEventListener('click', sendClickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'hello gemini',
+      autoSubmit: true,
+      action: 'submit',
+      requestId: 'req-gemini-land-ok',
+      context: 'multi-panel',
+    });
+
+    // At 500ms click fires, but landing hasn't happened yet -> no premature ACK.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+    expect(fakeHost.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PANELIZE_ACTION_RESULT', requestId: 'req-gemini-land-ok' }),
+      expect.any(String)
+    );
+
+    // At +300ms landing signal arrives -> ACK succeeded!
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-gemini-land-ok',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'succeeded',
+      }),
+      expect.any(String)
+    );
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports submit-failed without double-clicking when Gemini submit click never lands (INJECT_TEXT & TRIGGER_SEND)', async () => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    const { editor, sendButton } = createGeminiDom({ sendLabel: 'Send message' });
+    const sendClickSpy = vi.fn(); // Click does nothing (simulates stalled zero-state send)
+    sendButton.addEventListener('click', sendClickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'stuck prompt',
+      autoSubmit: true,
+      action: 'submit',
+      requestId: 'req-gemini-stuck-inject',
+      context: 'multi-panel',
+    });
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+    expect(editor.textContent).toContain('stuck prompt');
+
+    // Still waiting before 2000ms verification timeout expires
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fakeHost.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PANELIZE_ACTION_RESULT', requestId: 'req-gemini-stuck-inject' }),
+      expect.any(String)
+    );
+
+    // After full 2000ms verification window -> honest submit-failed, still only 1 click!
+    await vi.advanceTimersByTimeAsync(600);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-gemini-stuck-inject',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'failed',
+        reason: 'submit-failed',
+      }),
+      expect.any(String)
+    );
+
+    // Also verify TRIGGER_SEND reports submit-failed when click does not land
+    fakeHost.postMessage.mockClear();
+    sendClickSpy.mockClear();
+    dispatchMultiPanelMessage({
+      type: 'TRIGGER_SEND',
+      requestId: 'req-gemini-stuck-trigger',
+      context: 'multi-panel',
+    });
+
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-gemini-stuck-trigger',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'failed',
+        reason: 'submit-failed',
+      }),
+      expect.any(String)
+    );
+  });
+
+  it('skips duplicate text injection on retry INJECT_TEXT when composer already ends with prompt, while keeping normal repeated Fill appending (P1-1)', async () => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    const { editor, sendButton } = createGeminiDom({ sendLabel: 'Send message' });
+    const submittedTexts = [];
+    sendButton.addEventListener('click', () => {
+      submittedTexts.push(editor.textContent.trim());
+      editor.innerHTML = '<p><br></p>';
+    });
+
+    // Simulate previous failed submit leaving prompt text in Gemini composer
+    editor.innerHTML = '<p>Single copy prompt</p>';
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Single copy prompt',
+      autoSubmit: true,
+      action: 'submit',
+      retry: true,
+      requestId: 'req-gemini-retry-dedupe',
+      context: 'multi-panel',
+    });
+
+    // Must NOT have duplicated text into "Single copy promptSingle copy prompt"
+    expect(editor.textContent.trim()).toBe('Single copy prompt');
+
+    await vi.advanceTimersByTimeAsync(600);
+    expect(submittedTexts).toEqual(['Single copy prompt']);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-gemini-retry-dedupe',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'succeeded',
+      }),
+      expect.any(String)
+    );
+
+    // Normal consecutive Fill (without retry: true) still appends normally
+    fakeHost.postMessage.mockClear();
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Chunk ',
+      autoSubmit: false,
+      action: 'fill',
+      requestId: 'req-fill-1',
+      context: 'multi-panel',
+    });
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Chunk ',
+      autoSubmit: false,
+      action: 'fill',
+      requestId: 'req-fill-2',
+      context: 'multi-panel',
+    });
+    expect(editor.textContent).toBe('Chunk Chunk ');
+  });
+
+  it('does not treat a pre-existing Stop/Cancel control inside composer as new submit landing (P2-1)', async () => {
+    vi.useFakeTimers();
+    const fakeHost = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: fakeHost });
+    Object.defineProperty(window, 'top', { configurable: true, value: fakeHost });
+
+    document.body.innerHTML = `
+      <div class="input-area-container">
+        <div class="ql-editor" contenteditable="true" role="textbox"></div>
+        <button id="unrelated-cancel" type="button" aria-label="Cancel upload">Cancel</button>
+        <button id="gemini-send" type="button" aria-label="Send message">
+          <mat-icon fonticon="arrow_upward"></mat-icon>
+        </button>
+      </div>
+    `;
+    const editor = document.querySelector('.ql-editor');
+    const unrelatedCancel = document.getElementById('unrelated-cancel');
+    const sendButton = document.getElementById('gemini-send');
+    [editor, unrelatedCancel, sendButton].forEach(markVisible);
+
+    const sendClickSpy = vi.fn(); // Click does NOT land
+    sendButton.addEventListener('click', sendClickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'Check pre-existing cancel control',
+      autoSubmit: true,
+      action: 'submit',
+      requestId: 'req-preexisting-stop',
+      context: 'multi-panel',
+    });
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sendClickSpy).toHaveBeenCalledTimes(1);
+
+    // Must NOT immediately falsely succeed because #unrelated-cancel already existed before click
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fakeHost.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PANELIZE_ACTION_RESULT', requestId: 'req-preexisting-stop' }),
+      expect.any(String)
+    );
+
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(fakeHost.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'PANELIZE_ACTION_RESULT',
+        requestId: 'req-preexisting-stop',
+        provider: 'gemini',
+        action: 'submit',
+        status: 'failed',
+        reason: 'submit-failed',
+      }),
+      expect.any(String)
+    );
+  });
 });
