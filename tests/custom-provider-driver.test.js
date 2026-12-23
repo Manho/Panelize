@@ -2828,4 +2828,79 @@ describe('content-scripts/custom-provider-driver.js', () => {
       await env.close();
     }
   });
+
+  describe('plain-text INJECT_TEXT ACK reporting (P1-2)', () => {
+    it('reports control-not-found when no composer is present on plain-text Fill', async () => {
+      const env = createDriverEnvironment({ ancestorOrigins: [EXTENSION_ORIGIN] });
+      try {
+        env.document.body.innerHTML = '<main><p>Empty page without composer</p></main>';
+        env.evaluateDriver();
+        env.postFromHost({
+          type: 'INJECT_TEXT',
+          context: 'multi-panel',
+          providerId: CUSTOM_PROVIDER_ID,
+          requestId: 'req-custom-missing-composer',
+          action: 'fill',
+          text: 'Hello custom',
+          autoSubmit: false,
+        });
+
+        await vi.waitFor(() => expect(findActionResult(env, 'req-custom-missing-composer')).toBeDefined(), {
+          timeout: 3000,
+          interval: 50,
+        });
+        expect(findActionResult(env, 'req-custom-missing-composer')).toEqual(
+          expect.objectContaining({
+            provider: CUSTOM_PROVIDER_ID,
+            action: 'fill',
+            status: 'failed',
+            reason: 'control-not-found',
+          })
+        );
+      } finally {
+        await env.close();
+      }
+    });
+
+    it('reports failed submit ACK when composer detaches before send settles on plain-text Send All', async () => {
+      const env = createDriverEnvironment({ ancestorOrigins: [EXTENSION_ORIGIN] });
+      try {
+        env.document.body.innerHTML = `
+          <form>
+            <textarea id="custom-input" placeholder="Ask anything"></textarea>
+          </form>
+        `;
+        const input = setLayoutRect(env.document.getElementById('custom-input'));
+        input.addEventListener('input', () => {
+          // Simulate SPA remount/detach immediately after text injection before submit runs
+          input.remove();
+        });
+        env.evaluateDriver();
+        env.postFromHost({
+          type: 'INJECT_TEXT',
+          context: 'multi-panel',
+          providerId: CUSTOM_PROVIDER_ID,
+          requestId: 'req-custom-detached-send',
+          action: 'submit',
+          text: 'Blocked submit',
+          autoSubmit: true,
+        });
+
+        await vi.waitFor(() => expect(findActionResult(env, 'req-custom-detached-send')).toBeDefined(), {
+          timeout: 3000,
+          interval: 50,
+        });
+        expect(findActionResult(env, 'req-custom-detached-send')).toEqual(
+          expect.objectContaining({
+            provider: CUSTOM_PROVIDER_ID,
+            action: 'submit',
+            status: 'failed',
+            reason: 'control-not-found',
+          })
+        );
+      } finally {
+        await env.close();
+      }
+    });
+  });
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { broadcastMessage, isSendFocusTrackedProvider, sendToPanel } from '../multi-panel/multi-panel.js';
 import { getPanelBroadcastActionParams } from '../modules/panel-action-results.js';
@@ -350,6 +352,174 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
       expect(isSendFocusTrackedProvider('aistudio')).toBe(true);
       expect(isSendFocusTrackedProvider('claude')).toBe(false);
       expect(isSendFocusTrackedProvider('gemini')).toBe(false);
+    });
+  });
+
+  describe('plain-text partial-failure retry targeting (P1-1)', () => {
+    const multiPanelHtml = readFileSync(resolve(process.cwd(), 'multi-panel/multi-panel.html'), 'utf8');
+
+    async function bootMultiPanelForTextRetry(providerIds) {
+      vi.resetModules();
+      const bodyMatch = multiPanelHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+      document.body.innerHTML = bodyMatch ? bodyMatch[1] : '';
+
+      const syncStore = {
+        enabledProviders: [...providerIds],
+        providerOrder: [...providerIds],
+        multiPanelProviders: [...providerIds],
+        multiPanelSlots: providerIds.map((providerId) => ({ providerId })),
+        multiPanelLayout: '1x2',
+      };
+      const localStore = {};
+      const sessionStore = {};
+      const matchKeys = (store, keys) => {
+        if (keys == null) return { ...store };
+        if (typeof keys === 'string') return { [keys]: store[keys] };
+        if (Array.isArray(keys)) {
+          return Object.fromEntries(keys.map((k) => [k, store[k]]));
+        }
+        return Object.fromEntries(
+          Object.entries(keys).map(([k, def]) => [k, k in store ? store[k] : def])
+        );
+      };
+
+      global.chrome = {
+        ...global.chrome,
+        i18n: {
+          getMessage: vi.fn(() => ''),
+          getUILanguage: vi.fn(() => 'en'),
+        },
+        storage: {
+          sync: {
+            get: vi.fn(async (keys) => matchKeys(syncStore, keys)),
+            set: vi.fn(async (obj) => Object.assign(syncStore, obj)),
+            remove: vi.fn(async (keys) => {
+              for (const k of [].concat(keys)) delete syncStore[k];
+            }),
+          },
+          local: {
+            get: vi.fn(async (keys) => matchKeys(localStore, keys)),
+            set: vi.fn(async (obj) => Object.assign(localStore, obj)),
+            remove: vi.fn(async (keys) => {
+              for (const k of [].concat(keys)) delete localStore[k];
+            }),
+          },
+          session: {
+            get: vi.fn(async (keys) => matchKeys(sessionStore, keys)),
+            set: vi.fn(async (obj) => Object.assign(sessionStore, obj)),
+            remove: vi.fn(async (keys) => {
+              for (const k of [].concat(keys)) delete sessionStore[k];
+            }),
+          },
+          onChanged: { addListener: vi.fn() },
+        },
+        permissions: {
+          contains: vi.fn(async () => true),
+          request: vi.fn(async () => true),
+        },
+        windows: {
+          getCurrent: vi.fn(async () => ({ id: 1, type: 'normal' })),
+        },
+        tabs: {
+          getCurrent: vi.fn(async () => ({ id: 10, windowId: 1 })),
+          create: vi.fn(async () => ({ id: 11 })),
+        },
+      };
+
+      const mod = await import('../multi-panel/multi-panel.js');
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('#panel-grid .panel-item').length).toBe(providerIds.length);
+      });
+
+      const byProvider = {};
+      document.querySelectorAll('#panel-grid .panel-item').forEach((panelEl, index) => {
+        const providerId = providerIds[index];
+        const iframe = panelEl.querySelector('iframe');
+        const behavior = { shouldSucceed: true, origin: providerId === 'chatgpt' ? 'https://chatgpt.com' : 'https://gemini.google.com' };
+        const fakeWindow = {
+          postMessage: vi.fn((message, targetOrigin) => {
+            if (
+              message?.type === 'INJECT_TEXT' &&
+              message?.context === 'multi-panel' &&
+              message?.requestId &&
+              targetOrigin === behavior.origin
+            ) {
+              queueMicrotask(() => {
+                window.dispatchEvent(
+                  new MessageEvent('message', {
+                    source: fakeWindow,
+                    origin: behavior.origin,
+                    data: {
+                      type: 'PANELIZE_ACTION_RESULT',
+                      context: 'multi-panel-action-result',
+                      requestId: message.requestId,
+                      provider: providerId,
+                      action: message.action || (message.autoSubmit ? 'submit' : 'fill'),
+                      status: behavior.shouldSucceed ? 'succeeded' : 'failed',
+                      ...(behavior.shouldSucceed ? {} : { reason: 'control-not-found' }),
+                    },
+                  })
+                );
+              });
+            }
+          }),
+        };
+        Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeWindow });
+        iframe.focus = vi.fn();
+        byProvider[providerId] = { fakeWindow, behavior };
+      });
+
+      return { mod, byProvider };
+    }
+
+    it('retries only failed panels on subsequent Send All with unchanged text and resets when input changes', async () => {
+      const { mod, byProvider } = await bootMultiPanelForTextRetry(['chatgpt', 'gemini']);
+      const input = document.getElementById('unified-input');
+      const status = document.getElementById('send-status');
+
+      // Round 1: ChatGPT fails, Gemini succeeds -> partial status & draft preserved
+      byProvider.chatgpt.behavior.shouldSucceed = false;
+      byProvider.gemini.behavior.shouldSucceed = true;
+      input.value = 'Retry only failed panel';
+      await mod.broadcastMessage(input.value, true);
+
+      expect(status.textContent).toBe('Sent to 1/2; 1 failed');
+      expect(status.className).toContain('partial');
+      expect(input.value).toBe('Retry only failed panel');
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalled();
+
+      // Round 2: Same draft clicked again while ChatGPT now succeeds -> Gemini is NOT re-sent!
+      byProvider.chatgpt.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      byProvider.chatgpt.behavior.shouldSucceed = true;
+
+      await mod.broadcastMessage(input.value, true);
+
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.gemini.fakeWindow.postMessage).not.toHaveBeenCalled();
+      expect(status.textContent).toBe('Sent to 1 AI');
+      expect(status.className).toContain('success');
+      expect(input.value).toBe('');
+
+      // Round 3: Partial failure followed by editing #unified-input invalidates retry state -> both panels targeted
+      byProvider.chatgpt.behavior.shouldSucceed = false;
+      input.value = 'First draft';
+      await mod.broadcastMessage(input.value, false);
+      expect(status.textContent).toBe('Filled 1/2; 1 failed');
+
+      byProvider.chatgpt.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      byProvider.chatgpt.behavior.shouldSucceed = true;
+      input.value = 'Edited draft';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+
+      await mod.broadcastMessage(input.value, false);
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalled();
+      expect(status.textContent).toBe('Filled 2 inputs');
+      expect(input.value).toBe('');
     });
   });
 });

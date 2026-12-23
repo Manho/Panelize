@@ -361,10 +361,22 @@ test.describe('M3 Custom OpenAI-compatible API provider E2E', () => {
       await expect(alphaFrame.locator('#api-model-badge')).toHaveText('alpha-reasoner');
       await expect(betaFrame.locator('#api-model-badge')).toHaveText('beta-local');
 
-      // 4. Broadcast prompt via Send All -> real SSE streaming + Markdown + reasoning + XSS neutralization
+      // 4. Plain-text Fill ACK check, then broadcast Send All -> real SSE streaming + ACK status + Markdown + XSS neutralization
+      await mpPage.locator('#unified-input').fill('Draft API fill check');
+      await mpPage.locator('#fill-input-btn').click();
+      await expect(mpPage.locator('#send-status')).toHaveText('Filled 2 inputs');
+      await expect(mpPage.locator('#send-status')).toHaveClass(/success/);
+      await expect(mpPage.locator('#unified-input')).toHaveValue('');
+      await expect(alphaFrame.locator('#composer-input')).toHaveValue('Draft API fill check');
+      await expect(betaFrame.locator('#composer-input')).toHaveValue('Draft API fill check');
+      await mpPage.locator('#clear-all-btn').click();
+
       await mpPage.locator('#unified-input').fill('Compare architectures');
       await mpPage.locator('#send-all-btn').click();
 
+      await expect(mpPage.locator('#send-status')).toHaveText('Sent to 2 AIs');
+      await expect(mpPage.locator('#send-status')).toHaveClass(/success/);
+      await expect(mpPage.locator('#unified-input')).toHaveValue('');
       await expect(alphaFrame.locator('.turn-assistant .turn-markdown strong')).toHaveText(
         'alpha-reasoner'
       );

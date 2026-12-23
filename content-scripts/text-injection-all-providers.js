@@ -3042,13 +3042,13 @@
     if (!element || typeof text !== 'string') {
       return false;
     }
-    if (inputEndsWithText(element, text)) {
-      return true;
-    }
     const normalizedBefore = normalizeVerificationText(beforeText);
     const normalizedAfter = normalizeVerificationText(readInputTextForVerification(element));
     if (!normalizedAfter.trim() || normalizedAfter === normalizedBefore) {
       return false;
+    }
+    if (inputEndsWithText(element, text)) {
+      return true;
     }
     const trimmedTarget = normalizeVerificationText(text).trim();
     if (trimmedTarget && normalizedAfter.includes(trimmedTarget)) {
@@ -3202,7 +3202,7 @@
           const beforeInputHandled = dispatchSyntheticBeforeInput(element, text);
           persisted = didTextInjectionPersist(element, text, beforeText);
 
-          if (!persisted) {
+          if (!persisted && !beforeInputHandled) {
             const pasteHandled = dispatchSyntheticPlainTextPaste(element, text);
             persisted = didTextInjectionPersist(element, text, beforeText);
 
@@ -3210,15 +3210,15 @@
             // and no editor listener handles beforeinput/paste, fall back to
             // DOM text insertion and still verify readback. In real browsers
             // where execCommand exists, never fake success with a bare text node.
-            if (!persisted && !hasExecCommand && !beforeInputHandled && !pasteHandled) {
+            if (!persisted && !hasExecCommand && !pasteHandled) {
               const textNode = document.createTextNode(text);
               element.appendChild(textNode);
               element.dispatchEvent(new Event('input', { bubbles: true }));
               persisted = didTextInjectionPersist(element, text, beforeText);
             }
           }
-        } else if (!persisted) {
-          // Fallback: manually append text node
+        } else if (!persisted && !inserted) {
+          // Fallback: manually append text node only when execCommand did not succeed
           const textNode = document.createTextNode(text);
           element.appendChild(textNode);
           element.dispatchEvent(new Event('input', { bubbles: true }));

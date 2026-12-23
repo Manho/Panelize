@@ -75,18 +75,26 @@
     return true;
   }
 
+  const EXACT_EDITOR_SELECTOR_COUNT = 4;
+
   function isEditor(element) {
-    return Boolean(element?.matches) &&
-      !isExcludedEditorContainer(element) &&
-      EDITOR_SELECTORS.some(selector => element.matches(selector));
+    if (!element?.matches) {
+      return false;
+    }
+    return EDITOR_SELECTORS.some((selector, index) => (
+      element.matches(selector) &&
+      (index < EXACT_EDITOR_SELECTOR_COUNT || !isExcludedEditorContainer(element))
+    ));
   }
 
   // ChatGPT can keep more than one composer or a hidden fallback textarea in
   // the DOM; return only a rendered editor and never fall back to a hidden one.
   function findEditor() {
-    for (const selector of EDITOR_SELECTORS) {
+    for (let index = 0; index < EDITOR_SELECTORS.length; index += 1) {
+      const selector = EDITOR_SELECTORS[index];
+      const applyContainerExclusion = index >= EXACT_EDITOR_SELECTOR_COUNT;
       for (const element of document.querySelectorAll(selector)) {
-        if (!isExcludedEditorContainer(element) && isRendered(element)) {
+        if ((!applyContainerExclusion || !isExcludedEditorContainer(element)) && isRendered(element)) {
           return element;
         }
       }

@@ -245,18 +245,24 @@ test.describe('Custom web UI provider E2E (scoped DNR, dynamic driver, broadcast
       const composer = customFrame.locator('#composer');
       await expect(composer).toBeVisible();
 
-      // 2. Confirm Fill + CLEAR_INPUT works on the custom composer
+      // 2. Confirm Fill + CLEAR_INPUT works on the custom composer and reports real ACK status
       await mpPage.locator('#unified-input').fill('Draft before clear');
       await mpPage.locator('#fill-input-btn').click();
       await expect(composer).toHaveValue('Draft before clear');
+      await expect(mpPage.locator('#send-status')).toHaveText('Filled 1 input');
+      await expect(mpPage.locator('#send-status')).toHaveClass(/success/);
+      await expect(mpPage.locator('#unified-input')).toHaveValue('');
 
       await mpPage.locator('#clear-all-btn').click();
       await expect(composer).toHaveValue('');
 
-      // 3. Confirm broadcast Send fills and submits (reply visible, negative Voice button untouched)
+      // 3. Confirm broadcast Send fills and submits (reply visible, real ACK status, negative Voice button untouched)
       await mpPage.locator('#unified-input').fill('Hello custom fixture');
       await mpPage.locator('#send-all-btn').click();
 
+      await expect(mpPage.locator('#send-status')).toHaveText('Sent to 1 AI');
+      await expect(mpPage.locator('#send-status')).toHaveClass(/success/);
+      await expect(mpPage.locator('#unified-input')).toHaveValue('');
       await expect(customFrame.locator('.assistant-reply')).toHaveText(
         'Reply: Hello custom fixture'
       );

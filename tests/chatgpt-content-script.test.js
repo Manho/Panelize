@@ -981,5 +981,113 @@ describe('chatgpt content script provider status', () => {
         }),
       ]);
     });
+
+    it('fails readback when text does not change even if editor already ended with the same text (P2-1)', () => {
+      const postMessageSpy = window.parent.postMessage;
+      document.body.innerHTML = `
+        <main>
+          <form data-chatgpt-composer>
+            <div data-composer-markdown contenteditable="true" role="textbox" class="ProseMirror"><p>Repeated</p></div>
+          </form>
+        </main>
+      `;
+      const origExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => false);
+      try {
+        dispatchMultiPanelMessage({
+          type: 'INJECT_TEXT',
+          text: 'Repeated',
+          autoSubmit: false,
+          action: 'fill',
+          requestId: 'fill-unchanged-tail',
+          context: 'multi-panel',
+        });
+
+        expect(getActionResults(postMessageSpy)).toContainEqual(
+          expect.objectContaining({
+            requestId: 'fill-unchanged-tail',
+            provider: 'chatgpt',
+            action: 'fill',
+            status: 'failed',
+            reason: 'injection-error',
+          })
+        );
+      } finally {
+        document.execCommand = origExecCommand;
+      }
+    });
+
+    it('does not dispatch paste after ChatGPT beforeinput is already prevented (P2-2)', () => {
+      const postMessageSpy = window.parent.postMessage;
+      document.body.innerHTML = `
+        <main>
+          <form data-chatgpt-composer>
+            <div data-composer-markdown contenteditable="true" role="textbox" class="ProseMirror"><p><br></p></div>
+          </form>
+        </main>
+      `;
+      const editor = document.querySelector('[data-composer-markdown]');
+      const pasteSpy = vi.fn();
+      editor.addEventListener('beforeinput', (event) => {
+        event.preventDefault();
+      });
+      editor.addEventListener('paste', pasteSpy);
+
+      const origExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => false);
+      try {
+        dispatchMultiPanelMessage({
+          type: 'INJECT_TEXT',
+          text: 'Handled beforeinput only',
+          autoSubmit: false,
+          action: 'fill',
+          requestId: 'fill-no-double-paste',
+          context: 'multi-panel',
+        });
+
+        expect(pasteSpy).not.toHaveBeenCalled();
+        expect(getActionResults(postMessageSpy)).toContainEqual(
+          expect.objectContaining({
+            requestId: 'fill-no-double-paste',
+            status: 'failed',
+            reason: 'injection-error',
+          })
+        );
+      } finally {
+        document.execCommand = origExecCommand;
+      }
+    });
+
+    it('does not append a bare TextNode on non-ChatGPT contenteditable when execCommand returns true without persisting (P2-3)', () => {
+      const postMessageSpy = window.parent.postMessage;
+      window.happyDOM.setURL('https://gemini.google.com/app');
+      document.body.innerHTML = '<div class="ql-editor" contenteditable="true" role="textbox"></div>';
+      const editor = document.querySelector('.ql-editor');
+      const origExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => true);
+      try {
+        dispatchMultiPanelMessage({
+          type: 'INJECT_TEXT',
+          text: 'Swallowed by editor',
+          autoSubmit: false,
+          action: 'fill',
+          requestId: 'fill-gemini-swallowed',
+          context: 'multi-panel',
+        });
+
+        expect(editor.textContent).toBe('');
+        expect(getActionResults(postMessageSpy)).toContainEqual(
+          expect.objectContaining({
+            requestId: 'fill-gemini-swallowed',
+            provider: 'gemini',
+            action: 'fill',
+            status: 'failed',
+            reason: 'injection-error',
+          })
+        );
+      } finally {
+        document.execCommand = origExecCommand;
+      }
+    });
   });
 });

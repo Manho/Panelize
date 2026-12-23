@@ -205,6 +205,9 @@ let fillActionRequestCounter = 0;
 let fillPayloadRevision = 0;
 // Latest fill outcome per panel for the current payload revision and panel set.
 let fillOutcomeState = null;
+// Failed panel IDs from a plain-text partial failure so retrying the same
+// draft only targets panels that have not succeeded yet.
+let textRetryState = null;
 let loadingPanelIds = new Set(); // Track iframes still loading, used for focus protection
 let newChatFocusRestoreTimerIds = [];
 let focusRestoreGeneration = 0; // Bumped on every cancel so queued refocus frames are dropped
@@ -3375,6 +3378,7 @@ function clearPanelPendingSubmitState(panelId) {
   if (!panelId) {
     return;
   }
+  textRetryState = null;
   const removedReady = readyToSubmitPanelIds.delete(panelId);
   const removedFailed = failedFillPanelIds.delete(panelId);
   const removedSubmitted = submittedPanelIds.delete(panelId);
@@ -3394,6 +3398,7 @@ function resetFillRetryState({ preservePendingSubmit = false } = {}) {
   fillPayloadRevision += 1;
   pendingFillAttachmentIdsByPanel = new Map();
   fillOutcomeState = null;
+  textRetryState = null;
   failedFillPanelIds = new Set();
   if (!preservePendingSubmit) {
     readyToSubmitPanelIds = new Set();
@@ -3533,9 +3538,27 @@ export async function broadcastMessage(text, autoSubmit = true) {
     fillBtn.disabled = true;
     setSendStatus(shouldAutoSubmit ? 'Sending...' : 'Filling...', 'send-status');
 
-    const targetPanels = hasAttachments && failedFillPanelIds.size > 0
+    const activePanelKey = activePanels.map(panel => panel.id).sort().join('\u0000');
+    const isValidTextRetry = Boolean(
+      !hasAttachments &&
+      textRetryState &&
+      textRetryState.text === text &&
+      textRetryState.panelKey === activePanelKey &&
+      textRetryState.failedPanelIds.size > 0
+    );
+    if (hasAttachments || (textRetryState && !isValidTextRetry)) {
+      textRetryState = null;
+    }
+
+    let targetPanels = hasAttachments && failedFillPanelIds.size > 0
       ? getFillTargetPanels(panels, failedFillPanelIds, mutedPanelIds)
-      : activePanels;
+      : (isValidTextRetry
+        ? getFillTargetPanels(panels, textRetryState.failedPanelIds, mutedPanelIds)
+        : activePanels);
+    if (targetPanels.length === 0 && !hasAttachments) {
+      textRetryState = null;
+      targetPanels = activePanels;
+    }
     const preSkippedPanels = hasAttachments
       ? targetPanels.filter(panel => !supportsImageUpload(panel.providerId))
       : [];
@@ -3848,8 +3871,11 @@ export async function broadcastMessage(text, autoSubmit = true) {
     }
 
     // Only clear unified input when every targeted panel succeeded so users
-    // never lose their prompt after a partial or total failure.
+    // never lose their prompt after a partial or total failure. Track failed
+    // panels for partial failures (and across repeated retries) so the next
+    // click only retries panels that have not succeeded yet.
     if (failed === 0 && totalSuccessful > 0) {
+      textRetryState = null;
       document.getElementById('unified-input').value = '';
       resizeTextarea();
 
@@ -3857,6 +3883,14 @@ export async function broadcastMessage(text, autoSubmit = true) {
       if (uploadedAttachments.length > 0) {
         clearAllAttachments();
       }
+    } else if (failed > 0 && (totalSuccessful > 0 || isValidTextRetry)) {
+      textRetryState = {
+        text,
+        panelKey: activePanelKey,
+        failedPanelIds: new Set(failedResults.map(result => result.panelId).filter(Boolean))
+      };
+    } else {
+      textRetryState = null;
     }
   } catch (error) {
     console.error('Error in broadcastMessage:', error);
@@ -3990,6 +4024,7 @@ async function clearAllInputs() {
     : activePanels;
 
   // Clear unified input
+  textRetryState = null;
   document.getElementById('unified-input').value = '';
   resizeTextarea();
 

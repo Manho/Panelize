@@ -2166,5 +2166,72 @@ describe('M3 Custom API Options UI, secret isolation, and built-in API compariso
       apiPanel.destroy();
       bridge.dispose();
     });
+
+    it('reports plain-text INJECT_TEXT fill and submit ACKs including submit-failed when submission cannot start (P1-2)', () => {
+      const { sendHostMessage, hostReceivedMessages, bridge, apiPanel } = createWiredPanelAndBridge({
+        streamImpl: vi.fn(async () => ({ content: 'OK', reasoning: '', finishReason: 'stop' })),
+      });
+
+      // 1) Plain-text Fill ACK
+      hostReceivedMessages.length = 0;
+      sendHostMessage({
+        context: 'multi-panel',
+        type: 'INJECT_TEXT',
+        action: 'fill',
+        requestId: 'api-plain-fill',
+        text: 'Hello API fill',
+        autoSubmit: false,
+      });
+      expect(hostReceivedMessages).toContainEqual(
+        expect.objectContaining({
+          type: 'PANELIZE_ACTION_RESULT',
+          requestId: 'api-plain-fill',
+          action: 'fill',
+          status: 'succeeded',
+        })
+      );
+
+      // 2) Plain-text Send All succeeded ACK
+      hostReceivedMessages.length = 0;
+      sendHostMessage({
+        context: 'multi-panel',
+        type: 'INJECT_TEXT',
+        action: 'submit',
+        requestId: 'api-plain-send-ok',
+        text: 'Hello API send',
+        autoSubmit: true,
+      });
+      expect(hostReceivedMessages).toContainEqual(
+        expect.objectContaining({
+          type: 'PANELIZE_ACTION_RESULT',
+          requestId: 'api-plain-send-ok',
+          action: 'submit',
+          status: 'succeeded',
+        })
+      );
+
+      // 3) Plain-text Send All fails with submit-failed when payload cannot be submitted (whitespace-only)
+      hostReceivedMessages.length = 0;
+      sendHostMessage({
+        context: 'multi-panel',
+        type: 'INJECT_TEXT',
+        action: 'submit',
+        requestId: 'api-plain-send-fail',
+        text: '   ',
+        autoSubmit: true,
+      });
+      expect(hostReceivedMessages).toContainEqual(
+        expect.objectContaining({
+          type: 'PANELIZE_ACTION_RESULT',
+          requestId: 'api-plain-send-fail',
+          action: 'submit',
+          status: 'failed',
+          reason: 'submit-failed',
+        })
+      );
+
+      apiPanel.destroy();
+      bridge.dispose();
+    });
   });
 });

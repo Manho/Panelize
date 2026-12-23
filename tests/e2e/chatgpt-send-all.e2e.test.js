@@ -181,6 +181,28 @@ test('reports real failure and preserves unified input when ChatGPT has no visib
       .find(f => f.url().startsWith('https://chatgpt.com/'))
       .evaluate(() => document.getElementById('prompt-textarea')?.value || '');
     expect(hiddenValue).toBe('');
+
+    // P1-1: Once ChatGPT mounts its visible composer, clicking Fill again with the unchanged
+    // draft retries ONLY ChatGPT without duplicating text in Gemini, then clears #unified-input.
+    const chatgptFrame = page.frames().find(f => f.url().startsWith('https://chatgpt.com/'));
+    await chatgptFrame.evaluate(() => {
+      const form = document.querySelector('main form');
+      const editor = document.createElement('div');
+      editor.className = 'ProseMirror';
+      editor.setAttribute('contenteditable', 'true');
+      editor.setAttribute('role', 'textbox');
+      editor.innerHTML = '<p><br></p>';
+      form.appendChild(editor);
+    });
+
+    await page.locator('#fill-input-btn').click();
+    await expect(page.locator('#send-status')).toHaveText('Filled 1 input', { timeout: 6000 });
+    await expect(page.locator('#send-status')).toHaveClass(/success/);
+    await expect(page.locator('#unified-input')).toHaveValue('');
+    await expect(page.frameLocator('iframe[src*="chatgpt"]').locator('main form .ProseMirror'))
+      .toHaveText('Keep this prompt on partial failure');
+    // Gemini must NOT have received a duplicate append!
+    await expect(geminiEditor).toHaveText('Keep this prompt on partial failure');
   } finally {
     await extension.close();
   }
