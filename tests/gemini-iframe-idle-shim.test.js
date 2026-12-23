@@ -53,9 +53,17 @@ describe('gemini-iframe-idle-shim.js', () => {
     const cb3 = () => {};
     win.requestIdleCallback(cb3, { timeout: Number.NaN });
     expect(nativeRic).toHaveBeenLastCalledWith(cb3, { timeout: 250 });
+
+    const cb4 = () => {};
+    win.requestIdleCallback(cb4, { timeout: 0 });
+    expect(nativeRic).toHaveBeenLastCalledWith(cb4, { timeout: 250 });
+
+    const cb5 = () => {};
+    win.requestIdleCallback(cb5, { timeout: -10 });
+    expect(nativeRic).toHaveBeenLastCalledWith(cb5, { timeout: 250 });
   });
 
-  it('passes explicit numeric timeouts through unchanged', () => {
+  it('passes explicit positive numeric timeouts through unchanged', () => {
     const { context, win, nativeRic } = createSandbox({ isTopFrame: false });
     vm.runInContext(shimSource, context);
 
@@ -65,7 +73,7 @@ describe('gemini-iframe-idle-shim.js', () => {
     expect(nativeRic).toHaveBeenLastCalledWith(cb1, opts1);
 
     const cb2 = () => {};
-    const opts2 = { timeout: 0 };
+    const opts2 = { timeout: 1 };
     win.requestIdleCallback(cb2, opts2);
     expect(nativeRic).toHaveBeenLastCalledWith(cb2, opts2);
   });

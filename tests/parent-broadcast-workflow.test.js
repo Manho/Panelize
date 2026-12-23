@@ -358,7 +358,7 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
   describe('plain-text partial-failure retry targeting (P1-1)', () => {
     const multiPanelHtml = readFileSync(resolve(process.cwd(), 'multi-panel/multi-panel.html'), 'utf8');
 
-    async function bootMultiPanelForTextRetry(providerIds) {
+    async function bootMultiPanelForTextRetry(providerIds, layout = providerIds.length === 1 ? '1x1' : '1x2') {
       vi.resetModules();
       const bodyMatch = multiPanelHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
       document.body.innerHTML = bodyMatch ? bodyMatch[1] : '';
@@ -368,7 +368,7 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
         providerOrder: [...providerIds],
         multiPanelProviders: [...providerIds],
         multiPanelSlots: providerIds.map((providerId) => ({ providerId })),
-        multiPanelLayout: '1x2',
+        multiPanelLayout: layout,
       };
       const localStore = {};
       const sessionStore = {};
@@ -619,6 +619,73 @@ describe('parent page sendToPanel & broadcastMessage production implementation w
         expect.any(String)
       );
       expect(status.textContent).toBe('Filled 2 inputs');
+      expect(input.value).toBe('');
+    });
+
+    it('persists textRetryState and passes retry: true after 1x1 single-panel failure (totalSuccessful === 0)', async () => {
+      const { mod, byProvider } = await bootMultiPanelForTextRetry(['gemini'], '1x1');
+      const input = document.getElementById('unified-input');
+      const status = document.getElementById('send-status');
+
+      // Round 1: Single 1x1 panel fails -> totalSuccessful === 0, draft preserved
+      byProvider.gemini.behavior.shouldSucceed = false;
+      input.value = 'Single panel retry prompt';
+      await mod.broadcastMessage(input.value, true);
+
+      expect(status.textContent).toBe('Failed to send');
+      expect(status.className).toContain('error');
+      expect(input.value).toBe('Single panel retry prompt');
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: undefined }),
+        'https://gemini.google.com'
+      );
+
+      // Round 2: Retrying unchanged draft passes retry: true so retained draft is not duplicated
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.behavior.shouldSucceed = true;
+      await mod.broadcastMessage(input.value, true);
+
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: true }),
+        'https://gemini.google.com'
+      );
+      expect(status.textContent).toBe('Sent to 1 AI');
+      expect(status.className).toContain('success');
+      expect(input.value).toBe('');
+    });
+
+    it('persists textRetryState and passes retry: true to every failed panel when all panels fail (totalSuccessful === 0)', async () => {
+      const { mod, byProvider } = await bootMultiPanelForTextRetry(['chatgpt', 'gemini'], '1x2');
+      const input = document.getElementById('unified-input');
+      const status = document.getElementById('send-status');
+
+      // Round 1: Both panels fail -> totalSuccessful === 0
+      byProvider.chatgpt.behavior.shouldSucceed = false;
+      byProvider.gemini.behavior.shouldSucceed = false;
+      input.value = 'All panels failed prompt';
+      await mod.broadcastMessage(input.value, true);
+
+      expect(status.textContent).toBe('Failed to send');
+      expect(status.className).toContain('error');
+      expect(input.value).toBe('All panels failed prompt');
+
+      // Round 2: Unchanged draft retries both failed panels with retry: true
+      byProvider.chatgpt.fakeWindow.postMessage.mockClear();
+      byProvider.gemini.fakeWindow.postMessage.mockClear();
+      byProvider.chatgpt.behavior.shouldSucceed = true;
+      byProvider.gemini.behavior.shouldSucceed = true;
+      await mod.broadcastMessage(input.value, true);
+
+      expect(byProvider.chatgpt.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: true }),
+        'https://chatgpt.com'
+      );
+      expect(byProvider.gemini.fakeWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INJECT_TEXT', retry: true }),
+        'https://gemini.google.com'
+      );
+      expect(status.textContent).toBe('Sent to 2 AIs');
+      expect(status.className).toContain('success');
       expect(input.value).toBe('');
     });
   });

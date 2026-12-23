@@ -63,6 +63,8 @@ describe('Gemini content script integration', () => {
     ['Chinese aria label', '发送'],
     ['English aria label', 'Send message'],
     ['locale-independent icon fallback', 'Envoyer'],
+    ['Italian aria label', 'Invia messaggio'],
+    ['Russian aria label', 'Отправить сообщение'],
   ])('clicks the Gemini send button using the %s', (_name, sendLabel) => {
     const { uploadButton, sendButton } = createGeminiDom({ sendLabel });
     const uploadClickSpy = vi.fn();
@@ -230,6 +232,8 @@ describe('Gemini content script integration', () => {
     ['English Stop response', '<button id="btn" class="send-button" aria-label="Stop response"></button>'],
     ['English Cancel send', '<button id="btn" class="send-button" aria-label="Cancel send"></button>'],
     ['Chinese stop label', '<button id="btn" class="send-button" aria-label="停止回答"></button>'],
+    ['Italian stop label', '<button id="btn" class="send-button" aria-label="Interrompi risposta"></button>'],
+    ['Russian stop label', '<button id="btn" class="send-button" aria-label="Остановить ответ"></button>'],
     ['stop class on button', '<button id="btn" class="send-button stop" aria-label="Send message"></button>'],
     ['stop class on gem-icon-button host', '<gem-icon-button class="send-button stop"><button id="btn" aria-label="Send message"></button></gem-icon-button>'],
     ['stop mat-icon', '<button id="btn" class="send-button" aria-label="Send message"><mat-icon fonticon="stop"></mat-icon></button>'],

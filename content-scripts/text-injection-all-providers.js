@@ -114,7 +114,7 @@
   const GEMINI_SUBMIT_VERIFY_POLL_INTERVAL_MS = 100;
   const GEMINI_SUBMIT_VERIFY_TIMEOUT_MS = 2000;
   const GEMINI_STOP_CONTROL_LABEL_RE =
-    /\b(?:stop(?:\s+response|\s+generating)?|cancel(?:\s+send)?|abort)\b|停止|取消发送|取消傳送|中止|応答を停止|回答を停止|回答の生成を停止|응답\s*중지|중지|detener|arrêter|stoppen/i;
+    /\b(?:stop(?:\s+response|\s+generating)?|cancel(?:\s+send)?|abort)\b|停止|取消发送|取消傳送|中止|応答を停止|回答を停止|回答の生成を停止|응답\s*중지|중지|detener|arrêter|stoppen|interrompi|остановить/i;
   const YUANBAO_TEMP_CHAT_CLICK_COOLDOWN_MS = 5000;
   const IMAGE_UPLOAD_PREVIEW_TIMEOUT_MS = 6000;
   const DOCUMENT_UPLOAD_PREVIEW_TIMEOUT_MS = 10000;
