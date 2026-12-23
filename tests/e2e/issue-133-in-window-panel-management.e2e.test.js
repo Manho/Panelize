@@ -27,19 +27,42 @@ function renderStatefulProviderFixture({ label, bgColor }) {
       font-family: system-ui, sans-serif;
     }
     #draft { width: 100%; padding: 8px; font-size: 14px; }
+    #composer-form { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+    #composer {
+      flex: 1;
+      min-height: 24px;
+      padding: 4px 6px;
+      border: 1px solid rgba(0, 0, 0, 0.25);
+      background: transparent;
+      font-size: 13px;
+    }
+    #send-btn { padding: 4px 10px; font-size: 13px; }
     #log { margin-top: 12px; font-size: 13px; white-space: pre-wrap; }
   </style>
 </head>
 <body>
   <h2 id="title">${label}</h2>
   <input id="draft" type="text" placeholder="Type state..." />
+  <form id="composer-form" data-chatgpt-composer>
+    <div id="composer" class="ProseMirror ql-editor" data-composer-markdown contenteditable="true" role="textbox"></div>
+    <button id="send-btn" type="button" data-testid="send-button" aria-label="Send message">Send</button>
+  </form>
   <div id="counter">0</div>
   <div id="log"></div>
   <script>
     window.__liveInstanceToken = '${label}-' + Math.random().toString(36).slice(2, 10);
     window.__receivedMessages = [];
+    window.__sentTexts = [];
     window.__tickCount = 0;
     document.getElementById('counter').textContent = String(window.__tickCount);
+    document.getElementById('composer-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+    });
+    document.getElementById('send-btn').addEventListener('click', () => {
+      const composer = document.getElementById('composer');
+      window.__sentTexts.push(composer.textContent || '');
+      composer.textContent = '';
+    });
     window.incrementCounter = () => {
       window.__tickCount += 1;
       document.getElementById('counter').textContent = String(window.__tickCount);
