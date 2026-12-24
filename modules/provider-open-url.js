@@ -7,6 +7,7 @@ import {
 import { getGoogleProviderUrl, normalizeGoogleProviderMode } from './google-mode.js';
 import { getProviderDescriptor } from './provider-registry.js';
 
+const QWEN_CN_NON_CONVERSATION_IDS = new Set(['new', 'new-chat', 'guest']);
 const QWEN_GLOBAL_NON_CONVERSATION_IDS = new Set(['new-chat', 'new-branch', 'guest']);
 const AISTUDIO_NON_CONVERSATION_IDS = new Set(['new_chat', 'new_multiturn', 'new_chunk']);
 
@@ -40,6 +41,112 @@ function parseCustomHttpOrHttpsUrl(rawUrl) {
   } catch {
     return null;
   }
+}
+
+// Query or fragment keys that carry credentials or an OAuth result. A custom
+// web page on its own origin can land on such a URL (an OAuth callback, a
+// magic sign-in link); it is never a chat link to copy or open again.
+const SENSITIVE_URL_PARAM_KEYS = new Set([
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'token',
+  'code',
+  'api_key',
+  'apikey',
+  'secret',
+  'client_secret',
+  'password',
+  'username'
+]);
+
+function hasSensitiveParams(params) {
+  for (const key of params.keys()) {
+    if (SENSITIVE_URL_PARAM_KEYS.has(key.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function stripSensitiveParams(params) {
+  const keysToDelete = [];
+  for (const key of params.keys()) {
+    if (SENSITIVE_URL_PARAM_KEYS.has(key.toLowerCase())) {
+      keysToDelete.push(key);
+    }
+  }
+  for (const key of keysToDelete) {
+    params.delete(key);
+  }
+}
+
+/**
+ * Strips credentials and sensitive query/fragment parameters from a URL so
+ * fallback URLs (including configured Custom Web URLs carrying ?token=...)
+ * never leak credentials into Copy, Copy All, or Open in new tab.
+ * @param {URL} url
+ * @returns {URL}
+ */
+function sanitizeSensitiveUrl(url) {
+  if (!url || !hasSensitiveUrlCredentials(url)) {
+    return url;
+  }
+
+  const sanitized = new URL(url.toString());
+  sanitized.username = '';
+  sanitized.password = '';
+  stripSensitiveParams(sanitized.searchParams);
+
+  const fragment = sanitized.hash.slice(1);
+  if (fragment) {
+    const routeQueryStart = fragment.indexOf('?');
+    if (routeQueryStart !== -1) {
+      const routePrefix = fragment.slice(0, routeQueryStart);
+      const routeParams = new URLSearchParams(fragment.slice(routeQueryStart + 1));
+      if (hasSensitiveParams(new URLSearchParams(routePrefix))) {
+        sanitized.hash = '';
+      } else {
+        stripSensitiveParams(routeParams);
+        const nextQuery = routeParams.toString();
+        sanitized.hash = nextQuery
+          ? `#${routePrefix}?${nextQuery}`
+          : (routePrefix ? `#${routePrefix}` : '');
+      }
+    } else if (hasSensitiveParams(new URLSearchParams(fragment))) {
+      sanitized.hash = '';
+    }
+  }
+
+  if (hasSensitiveUrlCredentials(sanitized)) {
+    sanitized.search = '';
+    sanitized.hash = '';
+  }
+
+  return sanitized;
+}
+
+/**
+ * Whether a URL carries credentials: userinfo, or a sensitive key in its
+ * query, its fragment (`#access_token=...`) or a hash route's own query
+ * (`#/callback?code=...`).
+ * @param {URL} url
+ * @returns {boolean}
+ */
+function hasSensitiveUrlCredentials(url) {
+  if (url.username || url.password || hasSensitiveParams(url.searchParams)) {
+    return true;
+  }
+  const fragment = url.hash.slice(1);
+  if (!fragment) {
+    return false;
+  }
+  const routeQueryStart = fragment.indexOf('?');
+  return (
+    hasSensitiveParams(new URLSearchParams(fragment)) ||
+    (routeQueryStart !== -1 &&
+      hasSensitiveParams(new URLSearchParams(fragment.slice(routeQueryStart + 1))))
+  );
 }
 
 function hasExactCustomProviderOrigin(descriptor, url) {
@@ -148,16 +255,40 @@ export function getProviderFallbackUrl(provider, providerMode = null, options = 
     if (descriptor.customKind === 'api') {
       return '';
     }
-    const candidate =
-      provider.topLevelUrl || provider.url || descriptor.topLevelUrl || descriptor.url || '';
-    const parsed = parseCustomHttpOrHttpsUrl(candidate);
-    if (hasExactCustomProviderOrigin(descriptor, parsed)) {
-      return parsed.toString();
+    const candidates = [
+      provider.topLevelUrl,
+      provider.url,
+      descriptor.topLevelUrl,
+      descriptor.url
+    ];
+    for (const candidate of candidates) {
+      const parsed = parseCustomHttpOrHttpsUrl(candidate);
+      if (hasExactCustomProviderOrigin(descriptor, parsed)) {
+        return sanitizeSensitiveUrl(parsed).toString();
+      }
     }
-    return descriptor.topLevelUrl || descriptor.url || '';
+    return '';
   }
 
-  return provider.topLevelUrl || provider.url || '';
+  // Fail closed when a custom provider descriptor has been deleted/unregistered.
+  if (
+    !descriptor &&
+    (provider.access === 'custom' || /^custom-[0-9a-f]{10}$/.test(String(provider.id || '')))
+  ) {
+    return '';
+  }
+
+  const fallback = provider.topLevelUrl || provider.url || '';
+  if (!fallback) {
+    return '';
+  }
+  const parsedFallback = parseCustomHttpOrHttpsUrl(fallback);
+  if (parsedFallback) {
+    return hasSensitiveUrlCredentials(parsedFallback)
+      ? sanitizeSensitiveUrl(parsedFallback).toString()
+      : fallback;
+  }
+  return '';
 }
 
 export function isProviderCurrentUrl(providerId, rawUrl) {
@@ -167,11 +298,11 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       return false;
     }
     const url = parseCustomHttpOrHttpsUrl(rawUrl);
-    return hasExactCustomProviderOrigin(descriptor, url);
+    return hasExactCustomProviderOrigin(descriptor, url) && !hasSensitiveUrlCredentials(url);
   }
 
   const url = parseHttpUrl(rawUrl);
-  if (!url || !hasAllowedProviderHost(providerId, url)) {
+  if (!url || !hasAllowedProviderHost(providerId, url) || hasSensitiveUrlCredentials(url)) {
     return false;
   }
 
@@ -194,9 +325,13 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       return isGenericPath(url, ['/', '/webhp', '/search']);
     case 'doubao':
       return url.pathname.startsWith('/chat/') && url.pathname !== '/chat/';
-    case 'qwen-cn':
-      // Qwen China does not expose a verified stable conversation URL.
-      return false;
+    case 'qwen-cn': {
+      const conversationMatch = url.pathname.match(/^\/chat\/([^/]+)\/?$/);
+      return Boolean(
+        conversationMatch &&
+        !QWEN_CN_NON_CONVERSATION_IDS.has(conversationMatch[1].toLowerCase())
+      );
+    }
     case 'qwen-global': {
       const conversationMatch = url.pathname.match(/^\/c\/([^/]+)\/?$/);
       return Boolean(
@@ -205,7 +340,10 @@ export function isProviderCurrentUrl(providerId, rawUrl) {
       );
     }
     case 'chatglm':
-      return url.pathname === '/main/alltoolsdetail' && Boolean(url.searchParams.get('cid'));
+      return (
+        (url.pathname === '/main/alltoolsdetail' && Boolean(url.searchParams.get('cid'))) ||
+        /^\/chat\/[^/]+\/[^/]+\/?$/.test(url.pathname)
+      );
     case 'zai-global':
       return /^\/c\/[^/]+\/?$/.test(url.pathname);
     case 'yuanbao':
@@ -245,4 +383,37 @@ export function getProviderOpenUrl(provider, reportedUrl = null, providerMode = 
   }
 
   return getProviderFallbackUrl(provider, providerMode, options);
+}
+
+/**
+ * Plain-text list of panel links, one `Name: url` line per panel, so each
+ * link stays clickable when pasted into notes, chat or email. Panels that
+ * share a provider name are told apart by their account label when those
+ * labels differ, otherwise by their order (`ChatGPT #2`).
+ * @param {Array<{name: string, accountLabel?: string | null, url: string}>} entries
+ * @returns {string}
+ */
+export function formatPanelLinksText(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (!groups.has(entry.name)) {
+      groups.set(entry.name, []);
+    }
+    groups.get(entry.name).push(entry);
+  }
+  const labels = new Map();
+  for (const [name, group] of groups) {
+    const accountLabels = group.map((entry) => entry.accountLabel || '');
+    const useAccounts = accountLabels.every(Boolean) && new Set(accountLabels).size === group.length;
+    group.forEach((entry, index) => {
+      if (group.length === 1) {
+        labels.set(entry, name);
+      } else if (useAccounts) {
+        labels.set(entry, `${name} (${entry.accountLabel})`);
+      } else {
+        labels.set(entry, `${name} #${index + 1}`);
+      }
+    });
+  }
+  return entries.map((entry) => `${labels.get(entry)}: ${entry.url}`).join('\n');
 }

@@ -67,7 +67,7 @@ test('extension pages render every icon from the bundled font', async () => {
     expect(await iconsRenderedAsText(page)).toEqual([]);
     const headerIconWidths = await page.locator('.panel-header-right .material-symbols-outlined')
       .evaluateAll((icons) => icons.map((icon) => Math.round(icon.getBoundingClientRect().width)));
-    expect(headerIconWidths).toEqual([16, 16, 16]);
+    expect(headerIconWidths).toEqual([16, 16, 16, 16]);
     // Fails if another element covers the button, as the fallback text did.
     await page.locator('.refresh-panel-btn').click({ trial: true, timeout: 5000 });
 

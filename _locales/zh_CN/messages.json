@@ -1278,5 +1278,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "所有面板均已屏蔽，请至少取消屏蔽一个面板后再分享快照。"
+  },
+  "copyPanelLinkTitle": {
+    "message": "复制对话链接"
+  },
+  "copyAllLinksTitle": {
+    "message": "复制所有未屏蔽面板的对话链接"
+  },
+  "msgPanelLinkCopied": {
+    "message": "已复制链接"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "该对话暂无独立链接（新对话或临时对话），已改为复制首页链接。"
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "没有可复制网页链接的未屏蔽面板"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "已复制 $1 个面板链接"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "其中 $1 个为首页链接"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "已跳过 $1 个无网页链接的面板"
+  },
+  "msgCopyLinkFailed": {
+    "message": "无法复制链接"
   }
 }

@@ -7,6 +7,15 @@ const LOCALES_DIR = resolve(process.cwd(), '_locales');
 // Strings added for the store rating prompt, the share snapshot and the
 // panel resize handles.
 const FEATURE_KEYS = [
+  'copyPanelLinkTitle',
+  'copyAllLinksTitle',
+  'msgPanelLinkCopied',
+  'msgPanelHomeLinkCopied',
+  'msgNoPanelLinksToCopy',
+  'msgAllPanelLinksCopied',
+  'msgPanelLinksHomeNote',
+  'msgPanelLinksSkippedNote',
+  'msgCopyLinkFailed',
   'ratingPromptMessage',
   'ratingPromptRate',
   'ratingPromptLater',

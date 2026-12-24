@@ -1299,5 +1299,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "All panels are muted. Unmute at least one panel to share a snapshot."
+  },
+  "copyPanelLinkTitle": {
+    "message": "Copy chat link"
+  },
+  "copyAllLinksTitle": {
+    "message": "Copy chat links of all unmuted panels"
+  },
+  "msgPanelLinkCopied": {
+    "message": "Link copied"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "This chat has no link of its own yet (new or temporary chat). Copied the home page link instead."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "No unmuted panel has a web link to copy"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "Panel links copied: $1"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1 fell back to the home page"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "$1 skipped (no web link)"
+  },
+  "msgCopyLinkFailed": {
+    "message": "Couldn't copy the link"
   }
 }

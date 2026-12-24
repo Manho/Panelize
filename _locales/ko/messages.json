@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "모든 패널이 제외되었습니다. 스냅샷을 공유하려면 최소 한 개의 패널을 활성화하세요."
+  },
+  "copyPanelLinkTitle": {
+    "message": "채팅 링크 복사"
+  },
+  "copyAllLinksTitle": {
+    "message": "음소거하지 않은 모든 패널의 채팅 링크 복사"
+  },
+  "msgPanelLinkCopied": {
+    "message": "링크를 복사했습니다"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "이 채팅에는 아직 고유 링크가 없습니다(새 채팅 또는 임시 채팅). 대신 홈페이지 링크를 복사했습니다."
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "복사할 웹 링크가 있는 활성 패널이 없습니다"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "패널 링크 $1개를 복사했습니다"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1개는 홈페이지 링크"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "웹 링크가 없는 $1개는 건너뜀"
+  },
+  "msgCopyLinkFailed": {
+    "message": "링크를 복사하지 못했습니다"
   }
 }

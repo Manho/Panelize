@@ -1284,5 +1284,32 @@
   },
   "msgAllPanelsMutedShare": {
     "message": "すべてのパネルがミュート中です。スナップショットを共有するには1つ以上のミュートを解除してください。"
+  },
+  "copyPanelLinkTitle": {
+    "message": "チャットのリンクをコピー"
+  },
+  "copyAllLinksTitle": {
+    "message": "ミュートしていない全パネルのチャットリンクをコピー"
+  },
+  "msgPanelLinkCopied": {
+    "message": "リンクをコピーしました"
+  },
+  "msgPanelHomeLinkCopied": {
+    "message": "このチャットにはまだ個別のリンクがありません（新規チャットまたは一時チャット）。代わりにホームページのリンクをコピーしました。"
+  },
+  "msgNoPanelLinksToCopy": {
+    "message": "コピーできるウェブリンクを持つ、ミュートしていないパネルがありません"
+  },
+  "msgAllPanelLinksCopied": {
+    "message": "パネルのリンクを $1 件コピーしました"
+  },
+  "msgPanelLinksHomeNote": {
+    "message": "$1 件はホームページのリンク"
+  },
+  "msgPanelLinksSkippedNote": {
+    "message": "ウェブリンクのない $1 件はスキップ"
+  },
+  "msgCopyLinkFailed": {
+    "message": "リンクをコピーできませんでした"
   }
 }

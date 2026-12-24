@@ -14,6 +14,7 @@
   const PANELIZE_PROVIDER_USER_INTERACTION = 'PANELIZE_PROVIDER_USER_INTERACTION';
   const PANELIZE_TEMP_CHAT_ENABLED = 'PANELIZE_TEMP_CHAT_ENABLED';
   const PANELIZE_PROVIDER_LOCATION = 'PANELIZE_PROVIDER_LOCATION';
+  const PANELIZE_GET_LOCATION = 'PANELIZE_GET_LOCATION';
   const PANELIZE_RESTORE_USER_FOCUS = 'PANELIZE_RESTORE_USER_FOCUS';
   const PANELIZE_SNAPSHOT_PREPARE = 'PANELIZE_SNAPSHOT_PREPARE';
   const PANELIZE_SNAPSHOT_SCROLL = 'PANELIZE_SNAPSHOT_SCROLL';
@@ -825,17 +826,21 @@
     });
   }
 
-  function postProviderLocation(provider = detectProvider()) {
+  function postProviderLocation(provider = detectProvider(), requestId = null) {
     if (!provider || window.parent === window) {
       return;
     }
 
-    postToMultiPanelHost({
+    const message = {
       type: PANELIZE_PROVIDER_LOCATION,
       provider,
       url: window.location.href,
       context: MULTI_PANEL_PROVIDER_STATUS_CONTEXT
-    });
+    };
+    if (requestId) {
+      message.requestId = requestId;
+    }
+    postToMultiPanelHost(message);
   }
 
   function getCurrentGoogleAccountPrefix() {
@@ -960,6 +965,12 @@
     wrapHistoryMethod('replaceState');
     window.addEventListener('popstate', reportIfChanged);
     window.addEventListener('hashchange', reportIfChanged);
+    // The history wrappers above live in this isolated world, so the page's
+    // own pushState/replaceState calls never reach them. The Navigation API
+    // reports every same-document navigation to all worlds.
+    if (typeof window.navigation?.addEventListener === 'function') {
+      window.navigation.addEventListener('currententrychange', reportIfChanged);
+    }
     reportIfChanged();
   }
 
@@ -7931,6 +7942,11 @@
 
     // Every message type below acts on the page; check the sender first.
     if (!isFromMultiPanelHost(event)) {
+      return;
+    }
+
+    if (event.data.type === PANELIZE_GET_LOCATION && event.data.context === 'multi-panel') {
+      postProviderLocation(detectProvider(), event.data.requestId);
       return;
     }
 

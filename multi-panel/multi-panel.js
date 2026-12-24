@@ -63,6 +63,7 @@ import {
 import {
   getProviderFrameOrigins,
   findMessageSourcePanel,
+  formatPanelLinksText,
   getProviderOpenUrl,
   isProviderAllowedUrl,
   isProviderCurrentUrl
@@ -330,6 +331,7 @@ const PANELIZE_PROVIDER_USER_INTERACTION = 'PANELIZE_PROVIDER_USER_INTERACTION';
 const PANELIZE_TEMP_CHAT_ENABLED = 'PANELIZE_TEMP_CHAT_ENABLED';
 const PANELIZE_TEMP_CHAT_DISABLED = 'PANELIZE_TEMP_CHAT_DISABLED';
 const PANELIZE_PROVIDER_LOCATION = 'PANELIZE_PROVIDER_LOCATION';
+const PANEL_LOCATION_QUERY_TIMEOUT_MS = 250;
 const PANELIZE_PAGE_WIDTH = 'PANELIZE_PAGE_WIDTH';
 const TEMP_CHAT_RETRY_DELAYS = [1200, 2500, 4000];
 const CUSTOM_TEMP_CHAT_RETRY_DELAYS = [150, 800, 2000];
@@ -1147,7 +1149,16 @@ function populatePanelHeaderRight(
 
   const descriptor = getProviderDescriptor(providerId);
   if (descriptor?.topLevelUrl !== null) {
+    const copyLinkLabel = getLocalizedText('copyPanelLinkTitle', 'Copy chat link');
+    const copyLinkBtn = createIconButtonWithMarkup(
+      'copy-panel-link-btn',
+      copyLinkLabel,
+      '<span class="material-symbols-outlined">content_copy</span>'
+    );
+    copyLinkBtn.type = 'button';
+    copyLinkBtn.setAttribute('aria-label', copyLinkLabel);
     children.push(
+      copyLinkBtn,
       createIconButtonWithMarkup(
         'open-provider-top-level-btn',
         getLocalizedText('openProviderTopLevelTitle', 'Open in new tab'),
@@ -1258,6 +1269,7 @@ function setPanelPendingCleanupBlocked(panel, panelEl = document.getElementById(
   if (!panel) {
     return;
   }
+  invalidatePanelLocation(panel);
   panel.pendingCookieCleanupBlocked = true;
   panel.state = 'blocked';
   loadingPanelIds.delete(panel.id);
@@ -1301,27 +1313,234 @@ function reloadPanelIframe(panel, overrideUrl = null, { isRecoveryReload = false
   showPanelLoadingState(panelEl, provider);
   loadingPanelIds.add(panel.id);
   panel.state = 'loading';
-  panel.currentUrl = null;
-  panel.lastReportedAllowedUrl = null;
+  invalidatePanelLocation(panel);
   panel.iframe = iframe;
   customSwRecoveryController?.notifyNavigationStart(panel, nextUrl, { isRecoveryReload });
   iframe.src = nextUrl;
 }
 
-async function openProviderTopLevel(panel) {
+const pendingPanelLocationQueries = new Map();
+let panelLocationQueryCounter = 0;
+
+function getCachedPanelLocation(panel) {
+  return panel?.currentUrl || panel?.lastReportedAllowedUrl || null;
+}
+
+/**
+ * Clears cached live URL state when a panel navigates, reloads, switches
+ * provider, or is blocked/removed, and settles any in-flight location queries
+ * with null so a silent navigated frame can never reuse a stale chat URL.
+ */
+function invalidatePanelLocation(panel) {
+  if (!panel) {
+    return;
+  }
+  panel.currentUrl = null;
+  panel.lastReportedAllowedUrl = null;
+  for (const [, pending] of [...pendingPanelLocationQueries.entries()]) {
+    if (pending.panel === panel) {
+      pending.settle();
+    }
+  }
+}
+
+/**
+ * Asks a panel's provider page for its live URL. The page's own
+ * pushState/replaceState runs in its main world, out of reach of the content
+ * script's history wrappers, so the cached report can be stale. Resolves
+ * with the cached URL when the frame does not answer in time, so a click
+ * never waits on a frame that is loading, blocked or gone.
+ * @returns {Promise<string | null>} An allowed provider URL, or null.
+ */
+function queryPanelLocation(panel, timeoutMs = PANEL_LOCATION_QUERY_TIMEOUT_MS) {
+  if (!panel?.iframe?.contentWindow) {
+    return Promise.resolve(getCachedPanelLocation(panel));
+  }
+  return new Promise((resolve) => {
+    panelLocationQueryCounter += 1;
+    const requestId = `location-${Date.now()}-${panelLocationQueryCounter}`;
+    const settle = () => {
+      if (!pendingPanelLocationQueries.delete(requestId)) {
+        return;
+      }
+      clearTimeout(timerId);
+      resolve(getCachedPanelLocation(panel));
+    };
+    const timerId = setTimeout(settle, timeoutMs);
+    pendingPanelLocationQueries.set(requestId, { panel, settle });
+    try {
+      postToPanelFrame(panel, {
+        type: 'PANELIZE_GET_LOCATION',
+        requestId,
+        context: 'multi-panel'
+      });
+    } catch {
+      settle();
+    }
+  });
+}
+
+/**
+ * The link to open or copy for a panel, and whether it is the page the
+ * panel is on rather than the provider's home page.
+ */
+function getPanelOpenLink(panel, liveUrl) {
   const provider = getProviderById(panel?.providerId);
+  if (!provider) {
+    return null;
+  }
+  const url = getProviderOpenUrl(provider, liveUrl, getPanelProviderMode(panel), {
+    geminiAccountIndex: getPanelGeminiAccountIndex(panel)
+  });
+  return url ? { url, isCurrent: isProviderCurrentUrl(panel.providerId, liveUrl) } : null;
+}
+
+// Copy actions wait on frames, so a slow one could finish after a newer
+// one and overwrite its clipboard text. Only the latest copy writes.
+let latestCopyLinkOpId = 0;
+
+async function copyPanelLink(panel) {
+  const opId = ++latestCopyLinkOpId;
+  const targetProviderId = panel?.providerId;
+  const liveUrl = await queryPanelLocation(panel);
+  if (
+    opId !== latestCopyLinkOpId ||
+    !panels.includes(panel) ||
+    panel.providerId !== targetProviderId
+  ) {
+    return;
+  }
+  const link = getPanelOpenLink(panel, liveUrl);
+  if (!link) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(link.url);
+  } catch (error) {
+    console.warn('[Multi-Panel] Failed to copy panel link:', error);
+    if (opId === latestCopyLinkOpId) {
+      showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    }
+    return;
+  }
+  if (opId !== latestCopyLinkOpId) {
+    return;
+  }
+  showToast(link.isCurrent
+    ? getLocalizedText('msgPanelLinkCopied', 'Link copied')
+    : getLocalizedText(
+      'msgPanelHomeLinkCopied',
+      'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+    ));
+}
+
+async function copyAllPanelLinks() {
+  const opId = ++latestCopyLinkOpId;
+  const activePanels = getActivePanels();
+  // Custom API panels are extension pages with no web page to link to.
+  const linkPanels = activePanels.filter(
+    (panel) => getProviderDescriptor(panel.providerId)?.topLevelUrl !== null
+  );
+  if (linkPanels.length === 0) {
+    showToast(getLocalizedText('msgNoPanelLinksToCopy', 'No unmuted panel has a web link to copy'));
+    return;
+  }
+
+  const targetEntries = linkPanels.map((panel) => ({
+    panel,
+    providerId: panel.providerId
+  }));
+  const liveUrls = await Promise.all(
+    targetEntries.map(({ panel }) => queryPanelLocation(panel))
+  );
+  if (opId !== latestCopyLinkOpId) {
+    return;
+  }
+  const entries = [];
+  let homeLinkCount = 0;
+  targetEntries.forEach(({ panel, providerId }, index) => {
+    if (!panels.includes(panel) || panel.providerId !== providerId) {
+      return;
+    }
+    const link = getPanelOpenLink(panel, liveUrls[index]);
+    if (!link) {
+      return;
+    }
+    if (!link.isCurrent) {
+      homeLinkCount += 1;
+    }
+    entries.push({
+      name: getProviderById(panel.providerId)?.name || panel.providerId,
+      accountLabel: isGeminiProvider(panel.providerId)
+        ? getGeminiAccountOptionLabel(getPanelGeminiAccountIndex(panel))
+        : null,
+      url: link.url
+    });
+  });
+  if (entries.length === 0) {
+    showToast(getLocalizedText('msgNoPanelLinksToCopy', 'No unmuted panel has a web link to copy'));
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(formatPanelLinksText(entries));
+  } catch (error) {
+    console.warn('[Multi-Panel] Failed to copy panel links:', error);
+    if (opId === latestCopyLinkOpId) {
+      showToast(getLocalizedText('msgCopyLinkFailed', "Couldn't copy the link"));
+    }
+    return;
+  }
+  if (opId !== latestCopyLinkOpId) {
+    return;
+  }
+  const skippedCount = activePanels.length - entries.length;
+  const toastParts = [
+    getLocalizedText('msgAllPanelLinksCopied', 'Panel links copied: $1', [String(entries.length)])
+  ];
+  if (homeLinkCount > 0) {
+    toastParts.push(getLocalizedText(
+      'msgPanelLinksHomeNote',
+      '$1 fell back to the home page',
+      [String(homeLinkCount)]
+    ));
+  }
+  if (skippedCount > 0) {
+    toastParts.push(getLocalizedText(
+      'msgPanelLinksSkippedNote',
+      '$1 skipped (no web link)',
+      [String(skippedCount)]
+    ));
+  }
+  showToast(toastParts.join(' · '));
+}
+
+async function openProviderTopLevel(panel) {
+  const targetProviderId = panel?.providerId;
+  if (!getProviderById(targetProviderId)) {
+    return;
+  }
+
+  const liveUrl = await queryPanelLocation(panel);
+  if (!panels.includes(panel) || panel.providerId !== targetProviderId) {
+    return;
+  }
+  const provider = getProviderById(targetProviderId);
   if (!provider) {
     return;
   }
 
   const url = getProviderOpenUrl(
     provider,
-    panel.currentUrl || panel.lastReportedAllowedUrl || null,
+    liveUrl,
     getPanelProviderMode(panel),
     {
       geminiAccountIndex: getPanelGeminiAccountIndex(panel)
     }
   );
+  if (!url) {
+    return;
+  }
 
   try {
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
@@ -1353,6 +1572,13 @@ function bindPanelHeaderActions(panelId) {
   if (maximizeBtn) {
     maximizeBtn.addEventListener('click', () => {
       toggleMaximizePanel(panelId);
+    });
+  }
+
+  const copyLinkBtn = panelEl.querySelector('.copy-panel-link-btn');
+  if (copyLinkBtn) {
+    copyLinkBtn.addEventListener('click', () => {
+      void copyPanelLink(panel);
     });
   }
 
@@ -2043,8 +2269,17 @@ function handleProviderStatusMessage(event) {
       if (!isProviderAllowedUrl(panel.providerId, data.url)) {
         return;
       }
+      // A reply to PANELIZE_GET_LOCATION counts only while its query is
+      // still waiting; a late one (after the timeout) must not overwrite a
+      // newer passive report. Passive reports carry no requestId.
+      if (data.requestId && pendingPanelLocationQueries.get(data.requestId)?.panel !== panel) {
+        return;
+      }
       panel.lastReportedAllowedUrl = data.url;
       panel.currentUrl = isProviderCurrentUrl(panel.providerId, data.url) ? data.url : null;
+      if (data.requestId) {
+        pendingPanelLocationQueries.get(data.requestId).settle();
+      }
       if (isGeminiProvider(panel.providerId)) {
         const reportedAccountIndex = extractGoogleAccountIndexFromUrl(data.url);
         if (
@@ -2863,6 +3098,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
     geminiAccountIndex: resolvedGeminiAccountIndex,
     iframe,
     currentUrl: null,
+    lastReportedAllowedUrl: null,
     state: cookieSyncBlocked ? 'blocked' : 'loading',
     pendingCookieCleanupBlocked: cookieSyncBlocked,
     pageNeededWidth: 0,
@@ -2875,6 +3111,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
   const LOAD_GRACE_PERIOD = 3000;
   iframe.addEventListener('load', () => {
     const currentPanel = panels.find(p => p.id === panelId);
+    invalidatePanelLocation(currentPanel);
     if (isPanelPendingCleanupBlocked(currentPanel)) {
       return;
     }
@@ -2904,6 +3141,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 
   iframe.addEventListener('error', () => {
     const currentPanel = panels.find(p => p.id === panelId);
+    invalidatePanelLocation(currentPanel);
     if (isPanelPendingCleanupBlocked(currentPanel)) {
       return;
     }
@@ -2944,6 +3182,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 function removePanel(panelId, { saveConfig = true } = {}) {
   const panelIndex = panels.findIndex(p => p.id === panelId);
   if (panelIndex === -1) return;
+  invalidatePanelLocation(panels[panelIndex]);
 
   if (maximizedPanelId === panelId) {
     restoreMaximizedPanel();
@@ -3064,8 +3303,7 @@ async function switchPanelProvider(panelId, newProviderId) {
   panel.providerId = newProviderId;
   panel.geminiAccountIndex = nextGeminiAccountIndex;
   panel.iframe = iframe;
-  panel.currentUrl = null;
-  panel.lastReportedAllowedUrl = null;
+  invalidatePanelLocation(panel);
   panel.pageNeededWidth = 0;
   updatePanelFit(panel);
   bindPanelHeaderActions(panelId);
@@ -4759,6 +4997,9 @@ async function copyCurrentSnapshot() {
 function setupShareSnapshot() {
   const modal = document.getElementById('share-modal');
   document.getElementById('share-snapshot-btn')?.addEventListener('click', shareComparisonSnapshot);
+  document.getElementById('copy-all-links-btn')?.addEventListener('click', () => {
+    void copyAllPanelLinks();
+  });
   document.getElementById('close-share-modal')?.addEventListener('click', closeShareModal);
   document.getElementById('share-download-btn')?.addEventListener('click', downloadCurrentSnapshot);
   document.getElementById('share-copy-btn')?.addEventListener('click', copyCurrentSnapshot);
@@ -6373,6 +6614,8 @@ function escapeHtml(text) {
 }
 
 function showToast(message) {
+  document.querySelectorAll('.panelize-toast').forEach((el) => el.remove());
+
   const toast = document.createElement('div');
   toast.className = 'panelize-toast';
   toast.textContent = message;

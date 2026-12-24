@@ -1129,7 +1129,17 @@ body {
   /* Keep custom-provider origin badge wide enough below 300px to preserve anti-spoofing tail/port visibility. */
   .panel-item[data-custom-provider="true"] .panel-header-left .panel-drag-handle,
   .panel-item[data-custom-provider="true"] .panel-header-right .mute-panel-btn,
-  .panel-item[data-custom-provider="true"] .panel-header-right .maximize-panel-btn {
+  .panel-item[data-custom-provider="true"] .panel-header-right .maximize-panel-btn,
+  .panel-item[data-custom-provider="true"] .panel-header-right .copy-panel-link-btn {
+    display: none;
+  }
+}
+
+/* A muted custom-provider header also shows the Muted badge; just above the
+   300px rule the copy button would squeeze the origin badge to its padding.
+   328px = the 300px rule + the button's 24px + its 4px gap. */
+@container (max-width: 328px) {
+  .panel-item.is-muted[data-custom-provider="true"] .panel-header-right .copy-panel-link-btn {
     display: none;
   }
 }
@@ -1143,6 +1153,7 @@ body {
   .panel-header-left .panel-drag-handle,
   .panel-header-right .mute-panel-btn,
   .panel-header-right .maximize-panel-btn,
+  .panel-header-right .copy-panel-link-btn,
   .panel-header-right .refresh-panel-btn,
   .panel-header-right .switch-provider-btn {
     display: none;
