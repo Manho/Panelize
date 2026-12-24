@@ -245,12 +245,17 @@ let hasExternalOrderChange = false;
 // even when the user did not scroll. Keep the grid at the user's position
 // unless a real scroll gesture is in progress.
 const PANEL_SCROLL_INTENT_MESSAGE_TYPE = 'PANELIZE_PANEL_SCROLL_INTENT';
+const PANELIZE_PANEL_SCROLL_POINTER_UP_MESSAGE_TYPE = 'PANELIZE_PANEL_SCROLL_POINTER_UP';
 let panelGridTrustedScrollLeft = 0;
 let panelGridUserScrollUntil = 0;
 let panelGridScrollGuardInstalled = false;
 
 function markPanelGridUserScrollIntent(duration = 500) {
   panelGridUserScrollUntil = Math.max(panelGridUserScrollUntil, performance.now() + duration);
+}
+
+function setPanelGridUserScrollIntent(duration = 500) {
+  panelGridUserScrollUntil = performance.now() + duration;
 }
 
 function syncPanelGridScrollTrust() {
@@ -268,7 +273,12 @@ function setupPanelGridScrollGuard() {
   syncPanelGridScrollTrust();
 
   let pointerActive = false;
+  let lastPointerActivityAt = 0;
   const isInsideGrid = (target) => target === grid || (target instanceof Node && grid.contains(target));
+  const isGridKeyboardTarget = () => {
+    const active = document.activeElement;
+    return active === grid || (active instanceof Node && grid.contains(active));
+  };
 
   window.addEventListener('wheel', (event) => {
     if (isInsideGrid(event.target)) markPanelGridUserScrollIntent(450);
@@ -281,35 +291,56 @@ function setupPanelGridScrollGuard() {
   window.addEventListener('touchmove', markTouch, { capture: true, passive: true });
 
   window.addEventListener('keydown', (event) => {
+    // Only arrow/page/Space keys aimed at the grid itself count as scrolling.
+    // Do not treat Shift+anything (e.g. IME switching or typing capitals in the
+    // unified input) or keys typed in the input box as scroll permission.
+    if (!isGridKeyboardTarget()) return;
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '];
     if (!keys.includes(event.key)) return;
-    if (document.activeElement === grid || (document.activeElement instanceof Node && grid.contains(document.activeElement)) || event.shiftKey) {
-      markPanelGridUserScrollIntent(500);
-    }
+    markPanelGridUserScrollIntent(500);
   }, true);
 
   grid.addEventListener('pointerdown', () => {
     pointerActive = true;
-    markPanelGridUserScrollIntent(60000);
+    lastPointerActivityAt = performance.now();
+    markPanelGridUserScrollIntent(450);
   }, true);
 
   window.addEventListener('pointermove', (event) => {
-    if (pointerActive && (event.buttons & 1)) markPanelGridUserScrollIntent(60000);
+    if (!pointerActive) return;
+    if (!(event.buttons & 1)) {
+      // The pointer was released somewhere we did not see (e.g. an iframe or
+      // outside the window). Never leave the scroll guard permanently open.
+      endPointer();
+      return;
+    }
+    lastPointerActivityAt = performance.now();
   }, true);
 
   const endPointer = () => {
     if (!pointerActive) return;
     pointerActive = false;
-    markPanelGridUserScrollIntent(450);
+    // Inertia/snap scroll after releasing the scrollbar should still be
+    // accepted, but only briefly. Override (do not extend) the pointerdown
+    // permission so the guard is never left open for a long time.
+    setPanelGridUserScrollIntent(450);
   };
   window.addEventListener('pointerup', endPointer, true);
   window.addEventListener('pointercancel', endPointer, true);
+  window.addEventListener('blur', endPointer);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endPointer();
+  });
 
   // Wheel/touch gestures that start inside a panel iframe do not bubble to
   // this document, so the content script forwards an intent message.
   window.addEventListener('message', (event) => {
-    if (event?.data?.type !== PANEL_SCROLL_INTENT_MESSAGE_TYPE) return;
     if (!Array.isArray(panels) || !panels.some((panel) => panel?.iframe?.contentWindow === event.source)) return;
+    if (event?.data?.type === PANELIZE_PANEL_SCROLL_POINTER_UP_MESSAGE_TYPE) {
+      endPointer();
+      return;
+    }
+    if (event?.data?.type !== PANEL_SCROLL_INTENT_MESSAGE_TYPE) return;
     markPanelGridUserScrollIntent(500);
   });
 
@@ -317,8 +348,14 @@ function setupPanelGridScrollGuard() {
     const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
     const current = grid.scrollLeft;
     const now = performance.now();
-    const userScrolling = pointerActive || now < panelGridUserScrollUntil;
+    // A pointerdown inside the grid grants temporary scrolling, but if we
+    // never saw its pointerup (released inside an iframe/outside Chrome) the
+    // guard must recover instead of staying open forever.
+    const pointerFresh = pointerActive && (now - lastPointerActivityAt < 5000);
+    if (pointerActive && !pointerFresh) pointerActive = false;
+    const userScrolling = pointerFresh || now < panelGridUserScrollUntil;
     if (userScrolling) {
+      if (pointerFresh) lastPointerActivityAt = now;
       panelGridTrustedScrollLeft = Math.min(Math.max(0, current), max);
       return;
     }
@@ -364,6 +401,7 @@ function updatePanelGridScrollTail() {
 
   tail.style.display = 'none';
   tail.style.width = '0px';
+  grid.style.scrollSnapType = '';
 
   if (!isRowLayout || !lastPanel || panelEls.length < 2 || maximizedPanelId) {
     return;
@@ -373,6 +411,12 @@ function updatePanelGridScrollTail() {
   if (baseScrollWidth <= grid.clientWidth + 1) {
     return;
   }
+
+  // In narrow row layouts the grid overflows horizontally. Mandatory snap can
+  // asynchronously re-align the grid after focus()/scrollIntoView() inside an
+  // off-screen iframe, causing a visible jump to later panels. Free scrolling
+  // (top tabs still jump precisely via scrollPanelToLeftEdge) avoids that.
+  grid.style.scrollSnapType = 'none';
 
   const gridStyle = getComputedStyle(grid);
   const paddingRight = parseFloat(gridStyle.paddingRight) || 0;

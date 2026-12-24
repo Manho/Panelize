@@ -9362,9 +9362,24 @@
         // Ignore cross-origin failures.
       }
     };
-    window.addEventListener('wheel', notify, { passive: true, capture: true });
+    const notifyPointerUp = () => {
+      try {
+        window.parent.postMessage({ type: 'PANELIZE_PANEL_SCROLL_POINTER_UP' }, '*');
+      } catch {
+        // Ignore cross-origin failures.
+      }
+    };
+    // Only horizontal wheel gestures scroll the panel grid; ordinary vertical
+    // reading inside a panel must not unlock the horizontal scroll guard.
+    window.addEventListener('wheel', (event) => {
+      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) notify();
+    }, { passive: true, capture: true });
     window.addEventListener('touchstart', notify, { passive: true, capture: true });
     window.addEventListener('touchmove', notify, { passive: true, capture: true });
+    // A pointer pressed in the host grid can be released inside this iframe;
+    // forward that release so the host can end its drag state immediately.
+    window.addEventListener('pointerup', notifyPointerUp, { passive: true, capture: true });
+    window.addEventListener('pointercancel', notifyPointerUp, { passive: true, capture: true });
   }
 
   // Listen for messages from the multi-panel host
