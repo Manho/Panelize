@@ -387,6 +387,7 @@ async function init() {
     storage: chrome.storage.local,
     label: t('panelResizeHandle')
   });
+  setupLayoutWidthSlider();
 
   // Initialize panels
   await initializePanels();
@@ -997,6 +998,110 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
     nextHandle?.focus?.({ preventScroll: true });
   }
   return true;
+}
+
+function bindPanelSelectorDrag(selectorEl, panelId) {
+  if (!selectorEl || selectorEl.dataset.dragBound === 'true') {
+    return;
+  }
+  selectorEl.dataset.dragBound = 'true';
+
+  let dragState = null;
+
+  const getChips = () => Array.from(document.querySelectorAll('#panel-selectors .panel-selector'));
+
+  selectorEl.addEventListener('pointerdown', (event) => {
+    if (
+      event.button !== 0 ||
+      !supportsMoveBefore() ||
+      maximizedPanelId ||
+      panels.length <= 1 ||
+      event.target.closest('.remove-panel')
+    ) {
+      return;
+    }
+    const chips = getChips();
+    const fromIndex = chips.findIndex((el) => el.dataset.panelId === panelId);
+    if (fromIndex === -1) {
+      return;
+    }
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      fromIndex,
+      targetIndex: fromIndex,
+      chips,
+      rects: chips.map((el) => el.getBoundingClientRect()),
+      active: false
+    };
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+  });
+
+  const handleMove = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    if (!dragState.active) {
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      if (Math.hypot(dx, dy) < 6) {
+        return;
+      }
+      dragState.active = true;
+      selectorEl.classList.add('is-dragging');
+      document.body.classList.add('panel-reordering');
+      try {
+        selectorEl.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Synthetic pointer events may not support capture.
+      }
+    }
+    const targetIndex = resolvePanelDropTargetIndex(
+      dragState.rects,
+      dragState.fromIndex,
+      event.clientX,
+      event.clientY
+    );
+    dragState.targetIndex = targetIndex;
+    dragState.chips.forEach((el, idx) => {
+      el.classList.toggle(
+        'is-selector-drop-before',
+        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex < dragState.fromIndex
+      );
+      el.classList.toggle(
+        'is-selector-drop-after',
+        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex > dragState.fromIndex
+      );
+    });
+  };
+
+  const finishDrag = (commit) => {
+    if (!dragState) {
+      return;
+    }
+    const state = dragState;
+    dragState = null;
+    window.removeEventListener('pointermove', handleMove, true);
+    window.removeEventListener('pointerup', handleUp, true);
+    window.removeEventListener('pointercancel', handleCancel, true);
+    if (!state.active) {
+      return;
+    }
+    selectorEl.classList.remove('is-dragging');
+    state.chips.forEach((el) => {
+      el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
+    });
+    document.body.classList.remove('panel-reordering');
+    if (commit && state.targetIndex !== state.fromIndex) {
+      reorderPanelByIndex(state.fromIndex, state.targetIndex);
+    }
+  };
+
+  const handleUp = () => finishDrag(true);
+  const handleCancel = () => finishDrag(false);
 }
 
 function bindPanelDragHandle(handleEl, panelId) {
@@ -3132,6 +3237,7 @@ function updatePanelSelectors() {
     removeBtn.type = 'button';
 
     selector.append(toggleBtn, removeBtn);
+    bindPanelSelectorDrag(selector, panel.id);
 
     // Remove button handler
     removeBtn.addEventListener('click', (e) => {
@@ -5832,9 +5938,105 @@ function resizeTextarea() {
 }
 
 // ===== Modal Functions =====
+const LAYOUT_WIDTH_SLIDER_DEFAULT = 400;
+
+function isRowLayoutWidthAdjustable(layout = currentLayout) {
+  const match = /^1x(\d+)$/.exec(layout || '');
+  return Boolean(match) && Number(match[1]) > 1;
+}
+
+// Points the layout-modal slider at the current 1xN panel width and disables
+// it on layouts the slider does not apply to (2xN, 3xN, 1x1).
+function syncLayoutWidthControl() {
+  const control = document.getElementById('layout-width-control');
+  const slider = document.getElementById('layout-width-slider');
+  const valueEl = document.getElementById('layout-width-value');
+  const resetBtn = document.getElementById('layout-width-reset');
+  if (!control || !slider) return;
+
+  const adjustable = isRowLayoutWidthAdjustable();
+  slider.disabled = !adjustable;
+  if (resetBtn) resetBtn.disabled = !adjustable;
+  control.classList.toggle('is-disabled', !adjustable);
+
+  // The slider bottom is the layout's original panel width (fit-to-window,
+  // but never below the layout's CSS minimum); its top follows the grid's
+  // usable width, so at the far right one panel fills the page.
+  const grid = document.getElementById('panel-grid');
+  const layoutMatch = /^1x(\d+)$/.exec(currentLayout || '');
+  const columnCount = layoutMatch ? Number(layoutMatch[1]) : 0;
+  let minWidth = 200;
+  let maxWidth = 2000;
+  if (grid) {
+    const gridStyle = getComputedStyle(grid);
+    const padding = (parseFloat(gridStyle.paddingLeft) || 0) + (parseFloat(gridStyle.paddingRight) || 0);
+    const usable = Math.round(grid.clientWidth - padding);
+    const step = Number(slider.step) || 10;
+    if (columnCount > 1) {
+      const gap = parseFloat(gridStyle.columnGap) || 0;
+      const cssMin = parseFloat(gridStyle.getPropertyValue('--panel-min-width')) || 200;
+      const availableForColumns = usable - gap * (columnCount - 1);
+      minWidth = Math.max(Math.round(cssMin), Math.round(availableForColumns / columnCount));
+      minWidth = Math.max(200, minWidth);
+      slider.min = String(minWidth);
+      if (usable > minWidth) {
+        maxWidth = minWidth + Math.floor((usable - minWidth) / step) * step;
+      } else {
+        maxWidth = minWidth;
+      }
+    } else if (usable > minWidth) {
+      maxWidth = minWidth + Math.floor((usable - minWidth) / step) * step;
+    }
+  }
+  slider.max = String(maxWidth);
+
+  let width = panelResizeController?.getRowColumnWidth?.();
+  if (!width) {
+    const columns = grid
+      ? getComputedStyle(grid).gridTemplateColumns.split(' ').map(parseFloat).filter(Number.isFinite)
+      : [];
+    width = columns.length ? Math.round(columns[0]) : LAYOUT_WIDTH_SLIDER_DEFAULT;
+  }
+  const clamped = Math.min(Number(slider.max), Math.max(Number(slider.min), width));
+  slider.value = String(clamped);
+  // The range input snaps to its step, so show the value it actually holds.
+  if (valueEl) valueEl.textContent = `${slider.value}px`;
+}
+
+function setupLayoutWidthSlider() {
+  const slider = document.getElementById('layout-width-slider');
+  const valueEl = document.getElementById('layout-width-value');
+  const control = document.getElementById('layout-width-control');
+  const resetBtn = document.getElementById('layout-width-reset');
+  if (!slider) return;
+
+  slider.addEventListener('input', () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    const width = Number(slider.value);
+    if (valueEl) valueEl.textContent = `${width}px`;
+    panelResizeController?.setRowColumnWidth?.(width);
+  });
+
+  // Double-click restores the default fit-to-window behaviour.
+  const resetRowColumnWidth = () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    panelResizeController?.setRowColumnWidth?.(null);
+    syncLayoutWidthControl();
+  };
+  slider.addEventListener('dblclick', resetRowColumnWidth);
+  resetBtn?.addEventListener('click', resetRowColumnWidth);
+
+  const stopDrag = () => document.body.classList.remove('panel-resizing');
+  slider.addEventListener('pointerup', stopDrag);
+  slider.addEventListener('change', stopDrag);
+  if (control) control.classList.toggle('is-disabled', !isRowLayoutWidthAdjustable());
+  if (resetBtn) resetBtn.disabled = !isRowLayoutWidthAdjustable();
+}
+
 function openLayoutModal() {
   const modal = document.getElementById('layout-modal');
   modal.style.display = 'flex';
+  syncLayoutWidthControl();
 
   // Mark current layout as active
   document.querySelectorAll('.layout-option').forEach(btn => {

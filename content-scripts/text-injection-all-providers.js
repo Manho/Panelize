@@ -223,6 +223,18 @@
       'textarea.ITIRGe',
       'textarea[aria-label="Ask anything"]',
       'textarea[maxlength="8192"]'
+    ],
+    xiaohongshu: [
+      'div[contenteditable="true"][role="textbox"]',
+      'div[contenteditable="true"]',
+      '.ProseMirror[contenteditable="true"]',
+      'textarea'
+    ],
+    muse: [
+      'div[contenteditable="true"][role="textbox"]',
+      'div[contenteditable="true"]',
+      '.ProseMirror[contenteditable="true"]',
+      'textarea'
     ]
   };
 
@@ -462,6 +474,21 @@
       'button[data-xid="input-plate-send-button"]',
       'button[aria-label="Send"]',
       'button.OEueve'
+    ],
+    xiaohongshu: [
+      '.bottom-box-right-submit-button .submit-button-wrapper',
+      '.bottom-box-right-submit-button',
+      '.submit-button-wrapper',
+      'button[aria-label*="发送"]',
+      'button[aria-label*="Send" i]',
+      'button[type="submit"]',
+      'form button:has(svg)'
+    ],
+    muse: [
+      'button[aria-label*="Send" i]',
+      'button[aria-label*="发送"]',
+      'button[type="submit"]',
+      'form button:has(svg)'
     ]
   };
 
@@ -567,7 +594,9 @@
     // Keep this in sync with YUANBAO_DEFAULT_URL in modules/providers.js.
     yuanbao: 'https://yuanbao.tencent.com/chat/naQivTmsDa',
     aistudio: 'https://aistudio.google.com/prompts/new_chat?temporary=false',
-    google: 'https://www.google.com/search?udm=50'
+    google: 'https://www.google.com/search?udm=50',
+    xiaohongshu: 'https://www.xiaohongshu.com/ai_chat',
+    muse: 'https://muse.ai/'
   };
 
   const TEMP_CHAT_BUTTON_SELECTORS = {
@@ -636,6 +665,10 @@
       // Always return 'google' for any google.com page
       // The handleGoogleNewSearch will navigate to homepage which works for all cases
       return 'google';
+    } else if (hostname === 'www.xiaohongshu.com' || hostname === 'xiaohongshu.com') {
+      return 'xiaohongshu';
+    } else if (hostname === 'muse.ai' || hostname === 'www.muse.ai') {
+      return 'muse';
     }
     return null;
   }
@@ -2141,6 +2174,17 @@
                 button: 0,
                 buttons: 1
               }));
+            } else if (provider === 'xiaohongshu') {
+              // Xiaohongshu's submit control is a div whose Vue handler needs a full mouse sequence.
+              const mouseOptions = {
+                bubbles: true,
+                cancelable: true,
+                view: window,
+                button: 0
+              };
+              targetElement.dispatchEvent(new MouseEvent('mousedown', { ...mouseOptions, buttons: 1 }));
+              targetElement.dispatchEvent(new MouseEvent('mouseup', mouseOptions));
+              targetElement.dispatchEvent(new MouseEvent('click', mouseOptions));
             } else {
               targetElement.click();
             }
@@ -9280,9 +9324,32 @@
     return true;
   }
 
+  // DeepSeek animates its sidebar max-width/transform for 0.3s on responsive
+  // width changes, which makes the text area appear to lag behind the panel.
+  // Disable transitions briefly while the panel is being resized so layout
+  // snaps to the new width immediately, like the other providers.
+  function setupDeepSeekInstantResize() {
+    if (detectProvider() !== 'deepseek') return;
+    let resetTimer = null;
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { transition: none !important; }';
+    const restoreTransitions = () => {
+      resetTimer = null;
+      style.remove();
+    };
+    window.addEventListener('resize', () => {
+      if (!style.isConnected) {
+        (document.head || document.documentElement).appendChild(style);
+      }
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(restoreTransitions, 450);
+    }, { passive: true });
+  }
+
   // Listen for messages from the multi-panel host
   setupSameOriginAccountNavigation();
   setupProviderLocationReporting();
+  setupDeepSeekInstantResize();
   setupPageWidthReporting();
   setupChatgptSentDraftTracking();
   resumePendingChatgptNewChatComposerClear();

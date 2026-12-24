@@ -28,6 +28,7 @@
     "*://doubao.com/*",
     "*://www.google.com/*",
     "*://google.com/*",
+    "*://*.xiaohongshu.com/*",
     "*://api.github.com/*",
     "*://raw.githubusercontent.com/*"
   ],
@@ -41,6 +42,9 @@
     "https://yuanbao.tencent.com/*",
     "https://aistudio.google.com/*",
     "https://alkalimakersuite-pa.clients6.google.com/*",
+    "https://www.xiaohongshu.com/*",
+    "https://xiaohongshu.com/*",
+    "https://muse.ai/*",
     "https://*/*",
     "http://*/*"
   ],

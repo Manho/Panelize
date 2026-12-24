@@ -397,6 +397,7 @@ export function getProviderCompanionCookieOrigins(descriptor) {
   }
   if (
     descriptor.id === 'chatglm' ||
+    descriptor.id === 'xiaohongshu' ||
     (descriptor.access === 'custom' && descriptor.customKind !== 'api')
   ) {
     return getCompanionCookiePermissionOrigins(descriptor.frameOrigins?.[0]);
@@ -1032,7 +1033,7 @@ export const BUILTIN_PROVIDER_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'doubao',
-    name: 'Doubao',
+    name: '豆包',
     url: 'https://www.doubao.com/chat/',
     topLevelUrl: 'https://www.doubao.com/chat/',
     icon: '/icons/providers/doubao.png',
@@ -1141,7 +1142,7 @@ export const BUILTIN_PROVIDER_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'yuanbao',
-    name: 'Yuanbao',
+    name: '元宝',
     url: YUANBAO_DEFAULT_URL,
     topLevelUrl: YUANBAO_DEFAULT_URL,
     icon: '/icons/providers/yuanbao.png',
@@ -1192,6 +1193,52 @@ export const BUILTIN_PROVIDER_DESCRIPTORS = Object.freeze([
       normalUrl: 'https://aistudio.google.com/prompts/new_chat?temporary=false',
       retry: false
     },
+    capabilities: DEFAULT_BUILTIN_CAPABILITIES
+  }),
+  freezeDescriptor({
+    id: 'xiaohongshu',
+    name: '小红书',
+    url: 'https://www.xiaohongshu.com/ai_chat',
+    topLevelUrl: 'https://www.xiaohongshu.com/ai_chat',
+    icon: '/icons/providers/xiaohongshu.png',
+    iconDark: '/icons/providers/dark/xiaohongshu.png',
+    enabled: true,
+    access: 'optional',
+    frameOrigins: ['https://www.xiaohongshu.com'],
+    allowedHosts: ['www.xiaohongshu.com', 'xiaohongshu.com'],
+    permissionOrigins: ['https://www.xiaohongshu.com/*', 'https://xiaohongshu.com/*'],
+    contentScript: createOptionalContentScriptSpec(
+      'https://www.xiaohongshu.com/*',
+      'content-scripts/enter-behavior-xiaohongshu.js'
+    ),
+    frameRule: {
+      id: 1006,
+      urlFilter: 'https://www.xiaohongshu.com/*'
+    },
+    tempChat: null,
+    capabilities: DEFAULT_BUILTIN_CAPABILITIES
+  }),
+  freezeDescriptor({
+    id: 'muse',
+    name: 'Muse',
+    url: 'https://muse.ai/',
+    topLevelUrl: 'https://muse.ai/',
+    icon: '/icons/providers/muse.png',
+    iconDark: '/icons/providers/dark/muse.png',
+    enabled: true,
+    access: 'optional',
+    frameOrigins: ['https://muse.ai'],
+    allowedHosts: ['muse.ai'],
+    permissionOrigins: ['https://muse.ai/*'],
+    contentScript: createOptionalContentScriptSpec(
+      'https://muse.ai/*',
+      'content-scripts/enter-behavior-muse.js'
+    ),
+    frameRule: {
+      id: 1007,
+      urlFilter: 'https://muse.ai/*'
+    },
+    tempChat: null,
     capabilities: DEFAULT_BUILTIN_CAPABILITIES
   })
 ]);

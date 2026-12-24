@@ -14,6 +14,9 @@ export const EMBEDDED_FRAME_COOKIE_SYNC_ACTION = 'syncEmbeddedFrameCookies';
 export const CHATGLM_PROVIDER_ID = 'chatglm';
 export const CHATGLM_ORIGIN = 'https://chatglm.cn';
 export const CHATGLM_HOSTNAME = 'chatglm.cn';
+const XIAOHONGSHU_PROVIDER_ID = 'xiaohongshu';
+const XIAOHONGSHU_ORIGIN = 'https://www.xiaohongshu.com';
+const XIAOHONGSHU_HOSTNAME = 'www.xiaohongshu.com';
 export const MIRRORED_EMBEDDED_COOKIES_STORAGE_KEY = 'mirroredEmbeddedFrameCookies';
 export const PENDING_EMBEDDED_COOKIE_CLEANUPS_STORAGE_KEY = 'pendingEmbeddedFrameCookieCleanups';
 
@@ -46,6 +49,9 @@ export function getExtensionPartitionKey() {
 export function getEmbeddedFrameCookieSyncOrigin(providerId) {
   if (providerId === CHATGLM_PROVIDER_ID) {
     return CHATGLM_ORIGIN;
+  }
+  if (providerId === XIAOHONGSHU_PROVIDER_ID) {
+    return XIAOHONGSHU_ORIGIN;
   }
   if (!isCustomProviderId(providerId)) {
     return null;
@@ -545,6 +551,21 @@ async function collectActiveEmbeddedHttpsOrigins(enabledProviderIds, { includeCu
       hasCompanionCookieAccess,
       hasHostHttpAccess:
         hasCompanionCookieAccess || (await hasHostHttpCookiePermission(CHATGLM_HOSTNAME))
+    });
+  }
+
+  if (
+    enabledSet.has(XIAOHONGSHU_PROVIDER_ID) &&
+    await hasOptionalProviderPermission(XIAOHONGSHU_PROVIDER_ID)
+  ) {
+    const hasCompanionCookieAccess = await hasOptionalProviderCompanionCookiePermission(
+      XIAOHONGSHU_PROVIDER_ID
+    );
+    activeOrigins.set(XIAOHONGSHU_ORIGIN, {
+      hostname: XIAOHONGSHU_HOSTNAME,
+      hasCompanionCookieAccess,
+      hasHostHttpAccess:
+        hasCompanionCookieAccess || (await hasHostHttpCookiePermission(XIAOHONGSHU_HOSTNAME))
     });
   }
 
