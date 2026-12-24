@@ -17,6 +17,7 @@
   "host_permissions": [
     "*://chatgpt.com/*",
     "*://chat.openai.com/*",
+    "*://auth.openai.com/*",
     "*://claude.ai/*",
     "*://gemini.google.com/*",
     "*://grok.com/*",

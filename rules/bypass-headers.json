@@ -30,6 +30,21 @@
     }
   },
   {
+    "id": 9,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        { "header": "X-Frame-Options", "operation": "remove" },
+        { "header": "Content-Security-Policy", "operation": "remove" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "https://auth.openai.com/*",
+      "resourceTypes": ["sub_frame"]
+    }
+  },
+  {
     "id": 2,
     "priority": 1,
     "action": {
