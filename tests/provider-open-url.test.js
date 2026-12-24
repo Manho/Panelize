@@ -278,6 +278,36 @@ describe('panel links (issue #186)', () => {
     ).toBe('https://webui.example.com/#/chat?tab=2');
   });
 
+  it('fails closed when a custom provider descriptor disappears so raw HTTP ?token= URLs never leak', () => {
+    const localHttpDescriptor = toCustomProviderDescriptor({
+      id: 'custom-e1e2e3e4e5',
+      kind: 'web',
+      name: 'Local HTTP Token WebUI',
+      url: 'http://127.0.0.1:8080/chat?token=TEST_ONLY',
+      frameRuleId: 10004,
+      createdAt: 1700000000000,
+    });
+    setCustomProviderDescriptors([localHttpDescriptor]);
+    const staleProvider = getProviderById('custom-e1e2e3e4e5');
+
+    // Descriptor is deleted/unregistered while caller still holds staleProvider.
+    setCustomProviderDescriptors([]);
+
+    expect(getProviderFallbackUrl(staleProvider)).toBe('');
+    expect(
+      getProviderOpenUrl(staleProvider, 'http://127.0.0.1:8080/chat?token=TEST_ONLY')
+    ).toBe('');
+    expect(getProviderOpenUrl(staleProvider, null)).toBe('');
+
+    // Even a synthetic non-custom HTTP fallback object must strip ?token=TEST_ONLY.
+    expect(
+      getProviderFallbackUrl({
+        id: 'lan-fallback',
+        url: 'http://192.168.1.50:3000/chat?token=TEST_ONLY&model=llama',
+      })
+    ).toBe('http://192.168.1.50:3000/chat?model=llama');
+  });
+
   it('writes one "Name: url" line per panel', () => {
     expect(formatPanelLinksText([
       { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },

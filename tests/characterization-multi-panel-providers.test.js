@@ -1173,5 +1173,48 @@ describe('characterization: multi-panel provider predicates, special cases, and 
         'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
       ));
     });
+
+    it('cancels Open in new tab cleanly if a silent HTTP loopback Custom Web provider with ?token=TEST_ONLY is deleted during await', async () => {
+      const storageListeners = [];
+      chrome.storage.onChanged = {
+        addListener: vi.fn((fn) => storageListeners.push(fn)),
+        removeListener: vi.fn((fn) => {
+          const idx = storageListeners.indexOf(fn);
+          if (idx !== -1) storageListeners.splice(idx, 1);
+        }),
+      };
+
+      const localTokenRecord = {
+        id: 'custom-a9b8c7d6e5',
+        kind: 'web',
+        name: 'Local HTTP Token WebUI',
+        url: 'http://127.0.0.1:8080/chat?token=TEST_ONLY',
+        frameRuleId: 10998,
+        createdAt: 1700000000000,
+      };
+      const { handleByProvider } = await bootMultiPanel(
+        [localTokenRecord.id, 'chatgpt'],
+        {},
+        { customProviders: [localTokenRecord] }
+      );
+      const custom = handleByProvider[localTokenRecord.id];
+
+      // Silent frame: never responds to PANELIZE_GET_LOCATION so Open awaits the 250ms timeout.
+      custom.panelEl.querySelector('.open-provider-top-level-btn').click();
+
+      // While Open is awaiting location, the custom provider is deleted from local storage.
+      chrome.storage.local.get.mockImplementation((keys) => {
+        const base =
+          typeof keys === 'object' && keys !== null && !Array.isArray(keys) ? { ...keys } : {};
+        return Promise.resolve({ ...base, customProviders: [] });
+      });
+      for (const listener of [...storageListeners]) {
+        listener({ customProviders: { oldValue: [localTokenRecord], newValue: [] } }, 'local');
+      }
+
+      // Wait past the 250ms location timeout: Open must cancel cleanly and never open ?token=TEST_ONLY.
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(chrome.tabs.create).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1401,8 +1401,13 @@ let latestCopyLinkOpId = 0;
 
 async function copyPanelLink(panel) {
   const opId = ++latestCopyLinkOpId;
+  const targetProviderId = panel?.providerId;
   const liveUrl = await queryPanelLocation(panel);
-  if (opId !== latestCopyLinkOpId) {
+  if (
+    opId !== latestCopyLinkOpId ||
+    !panels.includes(panel) ||
+    panel.providerId !== targetProviderId
+  ) {
     return;
   }
   const link = getPanelOpenLink(panel, liveUrl);
@@ -1441,13 +1446,22 @@ async function copyAllPanelLinks() {
     return;
   }
 
-  const liveUrls = await Promise.all(linkPanels.map((panel) => queryPanelLocation(panel)));
+  const targetEntries = linkPanels.map((panel) => ({
+    panel,
+    providerId: panel.providerId
+  }));
+  const liveUrls = await Promise.all(
+    targetEntries.map(({ panel }) => queryPanelLocation(panel))
+  );
   if (opId !== latestCopyLinkOpId) {
     return;
   }
   const entries = [];
   let homeLinkCount = 0;
-  linkPanels.forEach((panel, index) => {
+  targetEntries.forEach(({ panel, providerId }, index) => {
+    if (!panels.includes(panel) || panel.providerId !== providerId) {
+      return;
+    }
     const link = getPanelOpenLink(panel, liveUrls[index]);
     if (!link) {
       return;
@@ -1502,19 +1516,31 @@ async function copyAllPanelLinks() {
 }
 
 async function openProviderTopLevel(panel) {
-  const provider = getProviderById(panel?.providerId);
+  const targetProviderId = panel?.providerId;
+  if (!getProviderById(targetProviderId)) {
+    return;
+  }
+
+  const liveUrl = await queryPanelLocation(panel);
+  if (!panels.includes(panel) || panel.providerId !== targetProviderId) {
+    return;
+  }
+  const provider = getProviderById(targetProviderId);
   if (!provider) {
     return;
   }
 
   const url = getProviderOpenUrl(
     provider,
-    await queryPanelLocation(panel),
+    liveUrl,
     getPanelProviderMode(panel),
     {
       geminiAccountIndex: getPanelGeminiAccountIndex(panel)
     }
   );
+  if (!url) {
+    return;
+  }
 
   try {
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {

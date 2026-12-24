@@ -270,12 +270,25 @@ export function getProviderFallbackUrl(provider, providerMode = null, options = 
     return '';
   }
 
-  const fallback = provider.topLevelUrl || provider.url || '';
-  const parsedFallback = parseHttpUrl(fallback);
-  if (parsedFallback && hasSensitiveUrlCredentials(parsedFallback)) {
-    return sanitizeSensitiveUrl(parsedFallback).toString();
+  // Fail closed when a custom provider descriptor has been deleted/unregistered.
+  if (
+    !descriptor &&
+    (provider.access === 'custom' || /^custom-[0-9a-f]{10}$/.test(String(provider.id || '')))
+  ) {
+    return '';
   }
-  return fallback;
+
+  const fallback = provider.topLevelUrl || provider.url || '';
+  if (!fallback) {
+    return '';
+  }
+  const parsedFallback = parseCustomHttpOrHttpsUrl(fallback);
+  if (parsedFallback) {
+    return hasSensitiveUrlCredentials(parsedFallback)
+      ? sanitizeSensitiveUrl(parsedFallback).toString()
+      : fallback;
+  }
+  return '';
 }
 
 export function isProviderCurrentUrl(providerId, rawUrl) {
