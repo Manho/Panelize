@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/promo-en.gif" alt="Panelize demo: ask ChatGPT, Claude, Gemini and DeepSeek at once and compare answers side by side" width="800">
+  <img src="assets/screenshots/promo-en-poster.webp" alt="Panelize: ask ChatGPT, Claude, Gemini, and DeepSeek at once and compare answers side by side" width="800">
   <br>
   <a href="https://youtu.be/kCRXBVeXbrA">▶ Watch the HD video</a> · <a href="https://panelize.dev">🌐 panelize.dev</a>
 </p>
@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-  <sub>Free · No API keys required · Works with your existing AI logins + custom AI sites &amp; APIs</sub><br>
+  <sub>2,000+ Chrome Web Store users · 4.9★ (14 ratings) · Free &amp; MIT-licensed · No API keys required</sub><br>
   <sub>If Panelize saves you time, a ⭐ on GitHub helps other people find it.</sub>
 </p>
 
@@ -39,39 +39,41 @@
 
 ## Why Panelize?
 
-Panelize is a free, open-source Chrome and Edge extension that sends one prompt to ChatGPT, Claude, Gemini, Grok, DeepSeek and other AI chatbots at the same time and shows their answers side by side in one window. Out of the box, it loads each provider's real website with your existing login—no API keys and no extra subscription required.
+Panelize is a free, open-source Chrome and Microsoft Edge extension that sends one prompt—along with images or documents—to ChatGPT, Claude, Gemini, Grok, DeepSeek, and other AI assistants at the same time and shows every answer side by side in one window. Built-in panels load each provider's real website with your existing login, so no API keys or extra subscriptions are required.
 
-Want even more? You can also add almost any AI chat website (`Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`) or connect local and cloud OpenAI-compatible APIs (`Ollama` with zero CORS setup, `LM Studio`, `vLLM`, `OpenRouter`, `DeepSeek API`) right alongside your built-in panels.
+Need models outside the built-in list? You can also add almost any AI chat website (`Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`) or connect local and cloud OpenAI-compatible APIs (`Ollama` with zero CORS setup, `LM Studio`, `vLLM`, `OpenRouter`, `DeepSeek API`) right alongside your built-in panels.
 
-Ever found yourself copying the same prompt across multiple AI tabs just to compare answers? Panelize eliminates that workflow entirely.
-
-**One window. One prompt. Multiple AI responses—instantly.**
-
-<p align="center">
-  <img src="assets/screenshots/main-panel.png" alt="Panelize Main Interface" width="800">
-</p>
+**One window. One prompt. Multiple AI responses—side by side.**
 
 ---
 
 ## Features at a Glance
 
-### 🎯 Ask Once, Compare All
+### 🎯 Ask Once, Compare All (with Verified Delivery)
 
-Type your question once and send it to ChatGPT, Claude, Gemini, Grok, Doubao, DeepSeek, Kimi, Qwen, Zhipu (China), Z.ai (Global), Yuanbao, Google AI Studio, Google, and your own custom AI sites or APIs simultaneously. See which AI gives you the best answer—no tab switching required.
+Send one prompt from the unified input bar to 14 built-in providers (13 AI chatbots plus Google AI Mode) and any custom AI websites or APIs simultaneously. Plain-text **Send All** and **Fill** verify per-panel delivery before clearing the shared draft—if a panel fails, your draft stays intact and you can retry only the failed panels.
 
-### 📐 Flexible Layouts
+### 📎 Unified Document & Image Uploads
 
-Choose from 22 different layouts (with draggable resizable columns) to fit your workflow. Need a quick 2-way comparison? Use 1×2. Deep research across 12 models? Try 1×12 or 2×6. The choice is yours.
+Attach **PDF, DOCX, TXT, Markdown, CSV, JSON, YAML, XML, TSV, LOG**, and images once in the shared input bar. Attachments use an explicit **Fill → Submit** verification step with one-click **Retry Failed** per panel, gracefully skip panels that don't support a file type, and automatically inline plain-text files for Custom API panels. Read the [PDF & Document Upload Guide](https://panelize.dev/guides/send-pdf-to-multiple-ai-models/).
+
+### 📐 22 Layouts & In-Window Panel Controls
+
+Choose from **22 layouts** supporting up to **12 panels** (`1×1`–`1×12`, `2×1`–`2×6`, `3×1`–`3×3`, `4×2`) with draggable resizable columns, plus full in-window workspace control:
+- **Mute / Exclude (session-only):** Temporarily exclude any panel from `Send All`, `Fill`, and `Share` without closing its conversation.
+- **Maximize & Restore:** Expand any single panel into a full-window overlay to read long answers comfortably, then restore in one click with zero reload.
+- **Lossless Drag-and-Drop Reorder:** Drag panel headers to reorder panels using Chromium's native `Element.prototype.moveBefore()`—preserving live iframes and Custom API turns without reloading, automatically synced with Settings.
+- **Live Tab / Popup Mode Switching & Multi-Account Gemini:** Switch between a browser tab and a standalone popup window without reloading active chats, and switch Gemini accounts (`/u/0`–`/u/9`) per panel.
 
 <p align="center">
-  <img src="assets/screenshots/select-layout.png" alt="Layout Selection" width="600">
+  <img src="assets/screenshots/select-layout.png" alt="Panelize layout selector showing 22 layouts up to 12 panels" width="600">
 </p>
 
 ### 🧩 Custom AI Websites & OpenAI-Compatible APIs
 
-Don't wait for a built-in update to try a new model or service:
-- **Any AI Website or Self-Hosted Web UI:** Paste URLs such as `Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`, `LibreChat`, or `LobeChat` with scoped per-origin permissions and generic composer support.
-- **OpenAI-Compatible APIs:** Connect local servers (`Ollama` works out of the box with zero CORS setup, `LM Studio`, `vLLM`) or cloud endpoints (`OpenRouter`, `DeepSeek API`, `OpenAI`) with one-click model loading, streaming Markdown/code rendering, image attachments, and local-only API key storage.
+Add new models and services without waiting for an extension update:
+- **AI Websites & Self-Hosted Web UIs:** Paste URLs such as `Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`, `LibreChat`, or `LobeChat` with scoped per-origin runtime permissions and generic composer support.
+- **OpenAI-Compatible APIs:** Connect local servers (`Ollama` works out of the box with zero CORS setup, `LM Studio`, `vLLM`) or cloud endpoints (`OpenRouter`, `DeepSeek API`, `OpenAI`) with `/models` auto-discovery, streaming Markdown/code rendering, image and plain-text file attachments, and strictly device-local `IndexedDB` API key storage.
 - Read the [Custom AI & API Setup Guide](https://panelize.dev/guides/add-custom-ai-and-api/) for step-by-step examples.
 
 <p align="center">
@@ -82,27 +84,29 @@ Don't wait for a built-in update to try a new model or service:
 
 Turn any multi-model comparison into a clean, shareable image to copy to your clipboard or download as PNG, complete with an editable prompt header. Capture the **Current view** or stitch **Full answers** from your latest prompt down.
 
-### ⚡ Zero Setup Out of the Box
+<p align="center">
+  <img src="assets/screenshots/share-en.webp" alt="Example Panelize shared comparison image showing ChatGPT, Claude, and Gemini responses side by side" width="760">
+</p>
 
-No API keys required to start. Log into your favorite AI websites normally and Panelize uses your existing browser sessions—then add custom AI sites or local/cloud APIs only if and when you want them.
+### 📚 Prompt Library & Temporary Chat
 
-### 📚 Prompt Library
+- **Prompt Library:** Save reusable prompts with categories, tags, JSON import/export, and variables like `{topic}`.
+- **Temporary Chat for All:** Toggle incognito/temporary mode in one click across supported built-in providers (ChatGPT, Claude, Gemini, Grok, Yuanbao, Google AI Studio) and Custom Web AI sites (such as Perplexity).
 
-Save your best prompts and reuse them across all providers. Supports variables like `{topic}` for quick customization.
+### 🔒 Privacy & Permissions
 
-### 🔒 Privacy First
-
-- One-click privacy mode across supported providers
-- Scoped per-origin runtime permissions when adding custom AI websites or APIs
-- All data (including optional custom API keys) stays in local browser storage—nothing is sent to Panelize servers
-- No tracking, no analytics, no data collection
-- Open source—review the code yourself
+- **No Panelize server, no tracking, no analytics:** The extension has no backend relay and collects no telemetry. All source code is public under the MIT license.
+- **Direct to your chosen providers:** Prompts and attached files go directly from your browser to the AI provider websites or API endpoints you select, under their own privacy policies and terms.
+- **Browser-managed storage & local-only API keys:** Supported preferences use browser-managed storage (and may sync through Chrome Sync when enabled). Prompt Library and custom provider configs stay in local browser storage. Optional Custom API keys are stored **strictly on your local device in `IndexedDB`**—never synced via Chrome Sync, never included in JSON exports, and sent solely in `Authorization: Bearer` headers to your configured endpoint.
+- **Scoped permissions & transparent cookie handling:** Optional built-in providers and custom sites/APIs request origin-scoped runtime permissions only when you enable them. `declarativeNetRequest` removes frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) and omits the `chrome-extension://` `Origin` header on Custom API requests so local servers like Ollama work without manual CORS config. The `cookies` permission is used strictly locally to forward existing `grok.com` session cookies on Grok's own WebSocket connections (and preserve Grok cookie consent), and to mirror existing top-level non-`HttpOnly` cookies one-way into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites so embedded panels stay signed in. Store builds do not perform GitHub update checks. See [PRIVACY.md](PRIVACY.md) for the full breakdown.
 
 ---
 
 ## Supported AI Providers
 
-### Built-in Providers
+### Built-in Providers (14 — 13 AI Chatbots + Google AI Mode)
+
+Eight core providers work out of the box; six optional built-in providers (`Qwen`, `Zhipu`, `Z.ai`, `Yuanbao`, `Google AI Studio`) can be enabled in **Settings** with origin-scoped permissions.
 
 <table align="center">
   <tr>
@@ -112,24 +116,26 @@ Save your best prompts and reuse them across all providers. Supports variables l
     <td align="center"><strong>Grok</strong></td>
   </tr>
   <tr>
-    <td align="center"><strong>Doubao</strong></td>
     <td align="center"><strong>DeepSeek</strong></td>
     <td align="center"><strong>Kimi</strong></td>
-    <td align="center"><strong>Google</strong></td>
+    <td align="center"><strong>Doubao</strong></td>
+    <td align="center"><strong>Google (AI Mode)</strong></td>
   </tr>
   <tr>
-    <td align="center"><strong>Qwen (China)</strong></td>
-    <td align="center"><strong>Qwen (Global)</strong></td>
-    <td align="center"><strong>Zhipu (China)</strong></td>
-    <td align="center"><strong>Z.ai (Global)</strong></td>
+    <td align="center"><strong>Qwen (China)</strong><sup>*</sup></td>
+    <td align="center"><strong>Qwen (Global)</strong><sup>*</sup></td>
+    <td align="center"><strong>Zhipu (China)</strong><sup>*</sup></td>
+    <td align="center"><strong>Z.ai (Global)</strong><sup>*</sup></td>
   </tr>
   <tr>
-    <td align="center"><strong>Yuanbao</strong></td>
-    <td align="center"><strong>Google AI Studio</strong></td>
+    <td align="center"><strong>Yuanbao</strong><sup>*</sup></td>
+    <td align="center"><strong>Google AI Studio</strong><sup>*</sup></td>
     <td></td>
     <td></td>
   </tr>
 </table>
+
+<p align="center"><sub><sup>*</sup> Optional built-in provider — enable in Settings when needed (requests host access only for that provider's origin).</sub></p>
 
 ### 🔌 Custom AI Websites & OpenAI-Compatible APIs
 
@@ -139,7 +145,7 @@ Add in **Settings → Add custom AI** (or click **Add custom AI / More providers
 - **OpenAI-Compatible APIs:** `Ollama` (zero CORS setup), `LM Studio`, `vLLM`, `OpenRouter`, `DeepSeek API`, `OpenAI`, and any `/v1/chat/completions` service — [Setup guide ↗](https://panelize.dev/guides/add-custom-ai-and-api/)
 
 <p align="center">
-  <img src="assets/screenshots/settings.png" alt="Settings & Providers" width="700">
+  <img src="assets/screenshots/settings.png" alt="Settings and AI Providers management" width="700">
 </p>
 
 ---
@@ -150,13 +156,13 @@ Add in **Settings → Add custom AI** (or click **Add custom AI / More providers
 
 1. Visit the [Chrome Web Store](https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii) page
 2. Click **"Add to Chrome"**
-3. Done! Press `Cmd/Ctrl + Shift + E` to open Panelize
+3. Press `Cmd/Ctrl + Shift + E` to open Panelize
 
 ### Microsoft Edge Add-ons
 
 1. Visit the [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak) page
 2. Click **"Get"**
-3. Done! Press `Cmd/Ctrl + Shift + E` to open Panelize
+3. Press `Cmd/Ctrl + Shift + E` to open Panelize
 
 > **Browser support:** Panelize officially supports Chrome and Microsoft Edge via the Chrome Web Store and Microsoft Edge Add-ons, and works in other Chromium-based browsers (such as Brave and Arc) via the Chrome Web Store. A Firefox build is not currently maintained.
 
@@ -174,12 +180,10 @@ Add in **Settings → Add custom AI** (or click **Add custom AI / More providers
 
 ## Quick Start
 
-1. **Log into your AI accounts** — Visit ChatGPT, Claude, etc. and log in as usual
-2. **Press `Cmd/Ctrl + Shift + E`** — Opens the Panelize window
-3. **Pick a layout (or add custom AIs)** — Choose your panels, or click `+` → **Add custom AI / More providers…** to add Perplexity, Ollama, OpenRouter, and more
-4. **Type and send** — Your prompt goes to all panels at once
-
-That's it. No accounts to create, no API keys required to get started.
+1. **Log into your AI accounts** — Visit ChatGPT, Claude, Gemini, etc. in normal browser tabs and sign in as usual
+2. **Press `Cmd/Ctrl + Shift + E`** — Opens the Panelize workspace
+3. **Pick a layout (or add custom AIs)** — Choose up to 12 panels, or click `+` → **Add custom AI / More providers…** to add Perplexity, Ollama, OpenRouter, and more
+4. **Type, attach files if needed, and send** — Your prompt goes to all active (unmuted) panels at once
 
 ---
 
@@ -190,26 +194,35 @@ That's it. No accounts to create, no API keys required to get started.
 | Open Panelize | `Cmd/Ctrl + Shift + E` |
 | Open Prompt Library | `Cmd/Ctrl + Shift + L` |
 
-Customize shortcuts at `chrome://extensions/shortcuts`
+Customize shortcuts at `chrome://extensions/shortcuts` (or `edge://extensions/shortcuts`).
 
 ---
 
 ## FAQ
 
-**How do I ask ChatGPT, Claude and Gemini the same question at once?**
-→ Install Panelize, open it with `Cmd/Ctrl + Shift + E`, pick the providers and a layout, type your prompt and click **Send All**. Each answer appears in its own panel.
+**How do I ask ChatGPT, Claude, and Gemini the same question at once?**
+→ Install Panelize, open it with `Cmd/Ctrl + Shift + E`, pick your providers and layout, type your prompt, and click **Send All**. Each answer appears in its own panel.
 
 **Is Panelize free? Do I need API keys?**
-→ Yes, Panelize is free and MIT-licensed. No API keys are needed for built-in AI chatbots or custom AI websites: each panel loads the provider's own website with your normal account (paid plans such as ChatGPT Plus or Claude Pro work as usual). API keys are only used if you optionally connect a cloud OpenAI-compatible API endpoint (such as OpenRouter or DeepSeek API), and local servers like Ollama need no key at all.
+→ Yes, Panelize is free and MIT-licensed. No API keys are needed for built-in AI chatbots or custom AI websites: each panel loads the provider's official website with your normal account (paid plans such as ChatGPT Plus or Claude Pro work as usual). API keys are only needed if you optionally connect a cloud OpenAI-compatible API endpoint (such as OpenRouter or DeepSeek API), and local servers like Ollama need no key at all.
+
+**Can I send PDFs and documents to multiple AI models at once?**
+→ Yes. Attach PDF, DOCX, TXT, Markdown, CSV, JSON, YAML, XML, TSV, LOG, or images in the unified bar. Attachments follow an explicit **Fill → Submit** preview check with per-panel **Retry Failed**, unsupported panels are skipped gracefully, and plain-text files are inlined for Custom API panels. See the [PDF & Document Upload Guide](https://panelize.dev/guides/send-pdf-to-multiple-ai-models/).
+
+**Can I mute, maximize, or reorder panels without losing my chats?**
+→ Yes. Click **Mute** on a panel to exclude it from `Send All`, `Fill`, and `Share` for the current session without closing it; click **Maximize** for a zero-reload full-window view; or drag panel headers to reorder losslessly via Chromium's native `Element.prototype.moveBefore()`.
 
 **Can I add Perplexity, local Ollama, or other AI sites?**
-→ Yes! Open **Settings → Add custom AI** (or click **Add custom AI / More providers…** in the `+` or `⇄` panel menu) and choose **AI Website** (e.g. `Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`), **Local / Self-hosted Web** (`Open WebUI`, `LibreChat`, `LobeChat`), or **OpenAI-compatible API** (`Ollama` with zero CORS configuration, `LM Studio`, `vLLM`, `OpenRouter`, `DeepSeek API`). See the [Custom AI & API Setup Guide](https://panelize.dev/guides/add-custom-ai-and-api/).
+→ Yes. Open **Settings → Add custom AI** (or click **Add custom AI / More providers…** in the `+` or `⇄` panel menu) and choose **AI Website**, **Local / Self-hosted Web**, or **OpenAI-compatible API**. See the [Custom AI & API Setup Guide](https://panelize.dev/guides/add-custom-ai-and-api/).
+
+**Why does Panelize request `cookies` and header permissions?**
+→ Panelize uses `declarativeNetRequest` to strip frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) so provider websites can load in panels, and to omit the extension `Origin` header for local APIs like Ollama. It uses the `cookies` API locally in two narrow cases: forwarding existing `grok.com` session cookies on Grok's own WebSocket connection (plus preserving Grok cookie consent), and one-way mirroring of existing non-`HttpOnly` cookies into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites. Nothing is sent to Panelize servers or unrelated third parties. Read [PRIVACY.md](PRIVACY.md) for the complete permission table.
+
+**Does using Panelize violate AI providers' Terms of Service?**
+→ Panelize is an independent open-source project and is not affiliated with or endorsed by any AI provider. It opens each provider's official website in your browser using your own login and submits prompts only when you trigger a send. Because Terms of Service vary by provider and can change, please review the terms of the services you rely on—we cannot guarantee how any third-party provider interprets them.
 
 **How is Panelize different from ChatHub or ChatALL?**
-→ ChatHub and ChatALL put many models behind one chat interface. Panelize shows each provider's real website so you keep your own plans, model pickers and chat history—while also letting you mix in custom AI websites and OpenAI-compatible API panels side by side. See [Panelize vs ChatHub](https://panelize.dev/alternatives/chathub/).
-
-**Which AI chatbots are supported?**
-→ Built-in support includes ChatGPT, Claude, Gemini, Grok, DeepSeek, Kimi, Qwen, Doubao, Zhipu, Z.ai, Yuanbao, Google AI Studio and Google AI Mode, plus custom AI chat websites and OpenAI-compatible APIs. See [Supported AI Providers](#supported-ai-providers).
+→ ChatHub and ChatALL put many models behind one unified chat UI. Panelize shows each provider's real website so you keep your own plans, model pickers, and chat history—while also letting you mix in custom AI websites and OpenAI-compatible API panels side by side. See [Panelize vs ChatHub](https://panelize.dev/alternatives/chathub/).
 
 ## Troubleshooting
 
@@ -217,7 +230,7 @@ Customize shortcuts at `chrome://extensions/shortcuts`
 → Log into that provider in a regular browser tab first, then refresh Panelize.
 
 **Shortcuts not working?**
-→ Check for conflicts at `chrome://extensions/shortcuts`
+→ Check for conflicts at `chrome://extensions/shortcuts` (or `edge://extensions/shortcuts`).
 
 **Qwen (Global) looks logged out after signing in?**
 → In Settings, enable Qwen (Global) and approve access to both `chat.qwen.ai` and `auth.qwen.ai`, then reload the panel. Existing users may need to approve the added authentication origin after updating Panelize. If Qwen has already invalidated the session, sign in again on its website first.
@@ -284,7 +297,7 @@ MIT License — see [LICENSE](LICENSE) for details.
 ---
 
 <p align="center">
-  <strong>Open source & privacy-focused</strong><br>
+  <strong>Open source &amp; transparent by design</strong><br>
   Available in 10 languages
 </p>
 
