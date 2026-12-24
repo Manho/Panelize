@@ -69,6 +69,63 @@ function hasSensitiveParams(params) {
   return false;
 }
 
+function stripSensitiveParams(params) {
+  const keysToDelete = [];
+  for (const key of params.keys()) {
+    if (SENSITIVE_URL_PARAM_KEYS.has(key.toLowerCase())) {
+      keysToDelete.push(key);
+    }
+  }
+  for (const key of keysToDelete) {
+    params.delete(key);
+  }
+}
+
+/**
+ * Strips credentials and sensitive query/fragment parameters from a URL so
+ * fallback URLs (including configured Custom Web URLs carrying ?token=...)
+ * never leak credentials into Copy, Copy All, or Open in new tab.
+ * @param {URL} url
+ * @returns {URL}
+ */
+function sanitizeSensitiveUrl(url) {
+  if (!url || !hasSensitiveUrlCredentials(url)) {
+    return url;
+  }
+
+  const sanitized = new URL(url.toString());
+  sanitized.username = '';
+  sanitized.password = '';
+  stripSensitiveParams(sanitized.searchParams);
+
+  const fragment = sanitized.hash.slice(1);
+  if (fragment) {
+    const routeQueryStart = fragment.indexOf('?');
+    if (routeQueryStart !== -1) {
+      const routePrefix = fragment.slice(0, routeQueryStart);
+      const routeParams = new URLSearchParams(fragment.slice(routeQueryStart + 1));
+      if (hasSensitiveParams(new URLSearchParams(routePrefix))) {
+        sanitized.hash = '';
+      } else {
+        stripSensitiveParams(routeParams);
+        const nextQuery = routeParams.toString();
+        sanitized.hash = nextQuery
+          ? `#${routePrefix}?${nextQuery}`
+          : (routePrefix ? `#${routePrefix}` : '');
+      }
+    } else if (hasSensitiveParams(new URLSearchParams(fragment))) {
+      sanitized.hash = '';
+    }
+  }
+
+  if (hasSensitiveUrlCredentials(sanitized)) {
+    sanitized.search = '';
+    sanitized.hash = '';
+  }
+
+  return sanitized;
+}
+
 /**
  * Whether a URL carries credentials: userinfo, or a sensitive key in its
  * query, its fragment (`#access_token=...`) or a hash route's own query
@@ -198,16 +255,27 @@ export function getProviderFallbackUrl(provider, providerMode = null, options = 
     if (descriptor.customKind === 'api') {
       return '';
     }
-    const candidate =
-      provider.topLevelUrl || provider.url || descriptor.topLevelUrl || descriptor.url || '';
-    const parsed = parseCustomHttpOrHttpsUrl(candidate);
-    if (hasExactCustomProviderOrigin(descriptor, parsed)) {
-      return parsed.toString();
+    const candidates = [
+      provider.topLevelUrl,
+      provider.url,
+      descriptor.topLevelUrl,
+      descriptor.url
+    ];
+    for (const candidate of candidates) {
+      const parsed = parseCustomHttpOrHttpsUrl(candidate);
+      if (hasExactCustomProviderOrigin(descriptor, parsed)) {
+        return sanitizeSensitiveUrl(parsed).toString();
+      }
     }
-    return descriptor.topLevelUrl || descriptor.url || '';
+    return '';
   }
 
-  return provider.topLevelUrl || provider.url || '';
+  const fallback = provider.topLevelUrl || provider.url || '';
+  const parsedFallback = parseHttpUrl(fallback);
+  if (parsedFallback && hasSensitiveUrlCredentials(parsedFallback)) {
+    return sanitizeSensitiveUrl(parsedFallback).toString();
+  }
+  return fallback;
 }
 
 export function isProviderCurrentUrl(providerId, rawUrl) {

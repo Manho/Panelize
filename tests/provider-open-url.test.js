@@ -219,6 +219,65 @@ describe('panel links (issue #186)', () => {
     }
   });
 
+  it('strips sensitive query and fragment parameters from configured Custom Web fallback URLs', () => {
+    const tokenDescriptor = toCustomProviderDescriptor({
+      id: 'custom-c1c2c3c4c5',
+      kind: 'web',
+      name: 'Token WebUI',
+      url: 'https://webui.example.com/chat?token=TEST_ONLY',
+      frameRuleId: 10002,
+      createdAt: 1700000000000,
+    });
+    const mixedDescriptor = toCustomProviderDescriptor({
+      id: 'custom-d1d2d3d4d5',
+      kind: 'web',
+      name: 'Mixed Params WebUI',
+      url: 'https://webui.example.com/chat?token=TEST_ONLY&model=llama&Access_Token=SECRET',
+      frameRuleId: 10003,
+      createdAt: 1700000000000,
+    });
+    setCustomProviderDescriptors([tokenDescriptor, mixedDescriptor]);
+
+    const tokenProvider = getProviderById('custom-c1c2c3c4c5');
+    const mixedProvider = getProviderById('custom-d1d2d3d4d5');
+
+    // Configured ?token=TEST_ONLY must never leak through fallback or open URLs.
+    expect(getProviderFallbackUrl(tokenProvider)).toBe('https://webui.example.com/chat');
+    expect(
+      getProviderOpenUrl(tokenProvider, 'https://webui.example.com/chat?token=TEST_ONLY')
+    ).toBe('https://webui.example.com/chat');
+    expect(
+      getProviderOpenUrl(tokenProvider, 'https://webui.example.com/oauth/callback?code=abc')
+    ).toBe('https://webui.example.com/chat');
+    expect(getProviderOpenUrl(tokenProvider, null)).toBe('https://webui.example.com/chat');
+
+    // Non-sensitive configured params are preserved while sensitive keys are stripped.
+    expect(getProviderFallbackUrl(mixedProvider)).toBe('https://webui.example.com/chat?model=llama');
+    expect(
+      getProviderOpenUrl(mixedProvider, 'https://webui.example.com/chat?token=TEST_ONLY&model=llama')
+    ).toBe('https://webui.example.com/chat?model=llama');
+
+    // Clean navigated chat URL on the same origin still works normally.
+    expect(isProviderCurrentUrl(tokenProvider.id, 'https://webui.example.com/c/clean-42')).toBe(true);
+    expect(getProviderOpenUrl(tokenProvider, 'https://webui.example.com/c/clean-42')).toBe(
+      'https://webui.example.com/c/clean-42'
+    );
+
+    // Fragment credentials on a custom fallback object are also sanitized.
+    expect(
+      getProviderFallbackUrl({
+        ...tokenProvider,
+        topLevelUrl: 'https://webui.example.com/chat#access_token=DEMO&token_type=bearer',
+      })
+    ).toBe('https://webui.example.com/chat');
+    expect(
+      getProviderFallbackUrl({
+        ...tokenProvider,
+        topLevelUrl: 'https://webui.example.com/#/chat?code=abc&tab=2',
+      })
+    ).toBe('https://webui.example.com/#/chat?tab=2');
+  });
+
   it('writes one "Name: url" line per panel', () => {
     expect(formatPanelLinksText([
       { name: 'ChatGPT', url: 'https://chatgpt.com/c/1' },

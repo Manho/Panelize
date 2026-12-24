@@ -1269,6 +1269,7 @@ function setPanelPendingCleanupBlocked(panel, panelEl = document.getElementById(
   if (!panel) {
     return;
   }
+  invalidatePanelLocation(panel);
   panel.pendingCookieCleanupBlocked = true;
   panel.state = 'blocked';
   loadingPanelIds.delete(panel.id);
@@ -1312,8 +1313,7 @@ function reloadPanelIframe(panel, overrideUrl = null, { isRecoveryReload = false
   showPanelLoadingState(panelEl, provider);
   loadingPanelIds.add(panel.id);
   panel.state = 'loading';
-  panel.currentUrl = null;
-  panel.lastReportedAllowedUrl = null;
+  invalidatePanelLocation(panel);
   panel.iframe = iframe;
   customSwRecoveryController?.notifyNavigationStart(panel, nextUrl, { isRecoveryReload });
   iframe.src = nextUrl;
@@ -1324,6 +1324,24 @@ let panelLocationQueryCounter = 0;
 
 function getCachedPanelLocation(panel) {
   return panel?.currentUrl || panel?.lastReportedAllowedUrl || null;
+}
+
+/**
+ * Clears cached live URL state when a panel navigates, reloads, switches
+ * provider, or is blocked/removed, and settles any in-flight location queries
+ * with null so a silent navigated frame can never reuse a stale chat URL.
+ */
+function invalidatePanelLocation(panel) {
+  if (!panel) {
+    return;
+  }
+  panel.currentUrl = null;
+  panel.lastReportedAllowedUrl = null;
+  for (const [, pending] of [...pendingPanelLocationQueries.entries()]) {
+    if (pending.panel === panel) {
+      pending.settle();
+    }
+  }
 }
 
 /**
@@ -3054,6 +3072,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
     geminiAccountIndex: resolvedGeminiAccountIndex,
     iframe,
     currentUrl: null,
+    lastReportedAllowedUrl: null,
     state: cookieSyncBlocked ? 'blocked' : 'loading',
     pendingCookieCleanupBlocked: cookieSyncBlocked,
     pageNeededWidth: 0,
@@ -3066,6 +3085,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
   const LOAD_GRACE_PERIOD = 3000;
   iframe.addEventListener('load', () => {
     const currentPanel = panels.find(p => p.id === panelId);
+    invalidatePanelLocation(currentPanel);
     if (isPanelPendingCleanupBlocked(currentPanel)) {
       return;
     }
@@ -3095,6 +3115,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 
   iframe.addEventListener('error', () => {
     const currentPanel = panels.find(p => p.id === panelId);
+    invalidatePanelLocation(currentPanel);
     if (isPanelPendingCleanupBlocked(currentPanel)) {
       return;
     }
@@ -3135,6 +3156,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
 function removePanel(panelId, { saveConfig = true } = {}) {
   const panelIndex = panels.findIndex(p => p.id === panelId);
   if (panelIndex === -1) return;
+  invalidatePanelLocation(panels[panelIndex]);
 
   if (maximizedPanelId === panelId) {
     restoreMaximizedPanel();
@@ -3255,8 +3277,7 @@ async function switchPanelProvider(panelId, newProviderId) {
   panel.providerId = newProviderId;
   panel.geminiAccountIndex = nextGeminiAccountIndex;
   panel.iframe = iframe;
-  panel.currentUrl = null;
-  panel.lastReportedAllowedUrl = null;
+  invalidatePanelLocation(panel);
   panel.pageNeededWidth = 0;
   updatePanelFit(panel);
   bindPanelHeaderActions(panelId);

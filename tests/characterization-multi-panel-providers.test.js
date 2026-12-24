@@ -194,7 +194,7 @@ describe('characterization: multi-panel provider predicates, special cases, and 
     document.body.innerHTML = '';
   });
 
-  async function bootMultiPanel(providerIds, extraSyncSettings = {}) {
+  async function bootMultiPanel(providerIds, extraSyncSettings = {}, extraLocalSettings = {}) {
     for (const cleanup of cleanupListeners.splice(0)) {
       cleanup();
     }
@@ -202,6 +202,14 @@ describe('characterization: multi-panel provider predicates, special cases, and 
     chrome.storage.session.get.mockClear();
     chrome.runtime.sendMessage.mockClear();
     document.body.innerHTML = MULTI_PANEL_BODY_HTML;
+
+    if (Object.keys(extraLocalSettings).length > 0) {
+      chrome.storage.local.get.mockImplementation((keys) => {
+        const base =
+          typeof keys === 'object' && keys !== null && !Array.isArray(keys) ? { ...keys } : {};
+        return Promise.resolve({ ...base, ...extraLocalSettings });
+      });
+    }
 
     const layout = `1x${Math.max(1, Math.min(providerIds.length, 12))}`;
     chrome.storage.sync.get.mockImplementation((defaults) => {
@@ -1048,6 +1056,122 @@ describe('characterization: multi-panel provider predicates, special cases, and 
         expect(toasts).toHaveLength(1);
         expect(toasts[0].textContent).toBe('Panel links copied: 2');
       });
+    });
+
+    it('never leaks configured Custom Web ?token= params into single copy, Copy All, or Open in new tab', async () => {
+      const writeText = stubClipboard();
+      const customRecord = {
+        id: 'custom-f1f2f3f4f5',
+        kind: 'web',
+        name: 'Token WebUI',
+        url: 'https://webui.example.com/chat?token=TEST_ONLY',
+        frameRuleId: 10999,
+        createdAt: 1700000000000,
+      };
+      const { handleByProvider } = await bootMultiPanel(
+        [customRecord.id, 'chatgpt'],
+        {},
+        { customProviders: [customRecord] }
+      );
+      const custom = handleByProvider[customRecord.id];
+      const chatgpt = handleByProvider.chatgpt;
+
+      custom.fakeWindow.postMessage.mockImplementation((message, targetOrigin) => {
+        if (message?.type !== 'PANELIZE_GET_LOCATION' || targetOrigin !== 'https://webui.example.com') {
+          return;
+        }
+        window.dispatchEvent(new MessageEvent('message', {
+          data: {
+            type: 'PANELIZE_PROVIDER_LOCATION',
+            requestId: message.requestId,
+            provider: customRecord.id,
+            url: 'https://webui.example.com/chat?token=TEST_ONLY',
+            context: 'multi-panel-provider-status',
+          },
+          source: custom.fakeWindow,
+          origin: targetOrigin,
+        }));
+      });
+      answerLocationQueries(chatgpt, () => 'https://chatgpt.com/c/live-1');
+
+      // 1. Single Copy must strip ?token=TEST_ONLY and show the fallback notice.
+      custom.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://webui.example.com/chat'));
+      expect(writeText.mock.calls[0][0]).not.toContain('TEST_ONLY');
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+      ));
+
+      // 2. Copy All must strip ?token=TEST_ONLY and count it as a home-page fallback.
+      writeText.mockClear();
+      document.getElementById('copy-all-links-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0][0]).toBe(
+        'Token WebUI: https://webui.example.com/chat\nChatGPT: https://chatgpt.com/c/live-1'
+      );
+      expect(writeText.mock.calls[0][0]).not.toContain('TEST_ONLY');
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'Panel links copied: 2 · 1 fell back to the home page'
+      ));
+
+      // 3. Open in new tab must also strip ?token=TEST_ONLY.
+      custom.panelEl.querySelector('.open-provider-top-level-btn').click();
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenCalledWith({
+        url: 'https://webui.example.com/chat',
+      }));
+    });
+
+    it('invalidates cached live panel URL on iframe load so a silent navigated frame after 250ms falls back cleanly to home URL', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+
+      // Panel previously had a live chat URL cached.
+      reportLocation(chatgpt, 'https://chatgpt.com/c/stale-previous-chat');
+
+      // Frame navigates / reloads to a silent document (e.g., cross-origin SSO or dead frame)
+      // that no longer answers PANELIZE_GET_LOCATION.
+      chatgpt.iframe.dispatchEvent(new Event('load'));
+
+      // Single Copy waits 250ms and must fall back to the home URL with fallback notice,
+      // NOT reuse stale-previous-chat and NOT claim "Link copied".
+      const startedAt = Date.now();
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/'));
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(200);
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+      ));
+
+      // Copy All and Open in new tab must also fall back cleanly to the home URL.
+      writeText.mockClear();
+      document.getElementById('copy-all-links-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('ChatGPT: https://chatgpt.com/'));
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'Panel links copied: 1 · 1 fell back to the home page'
+      ));
+
+      chatgpt.panelEl.querySelector('.open-provider-top-level-btn').click();
+      await vi.waitFor(() => expect(chrome.tabs.create).toHaveBeenCalledWith({
+        url: 'https://chatgpt.com/',
+      }));
+    });
+
+    it('invalidates cached live panel URL and settles pending queries on iframe refresh (src reset)', async () => {
+      const writeText = stubClipboard();
+      const { handleByProvider } = await bootMultiPanel(['chatgpt']);
+      const chatgpt = handleByProvider.chatgpt;
+
+      reportLocation(chatgpt, 'https://chatgpt.com/c/before-refresh');
+
+      // Trigger panel refresh (src reset) while frame stays silent.
+      chatgpt.panelEl.querySelector('.refresh-panel-btn').click();
+
+      chatgpt.panelEl.querySelector('.copy-panel-link-btn').click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://chatgpt.com/'));
+      await vi.waitFor(() => expect(lastToastText()).toBe(
+        'This chat has no link of its own yet (new or temporary chat). Copied the home page link instead.'
+      ));
     });
   });
 });
