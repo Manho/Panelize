@@ -324,7 +324,14 @@ function setupPanelGridScrollGuard() {
     }
     const target = Math.min(Math.max(panelGridTrustedScrollLeft, 0), max);
     if (Math.abs(current - target) > 1) {
-      grid.scrollLeft = target;
+      // Snap back immediately instead of inheriting any CSS smooth scroll, so
+      // focus()/scrollIntoView() inside an off-screen iframe never visibly
+      // drags the grid backwards before returning.
+      try {
+        grid.scrollTo({ left: target, behavior: 'instant' });
+      } catch {
+        grid.scrollLeft = target;
+      }
     } else if (max === 0 && panelGridTrustedScrollLeft !== 0) {
       panelGridTrustedScrollLeft = 0;
     }
