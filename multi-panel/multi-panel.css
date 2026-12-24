@@ -571,6 +571,18 @@ body {
   scroll-snap-type: none;
 }
 
+/* Invisible trailing scroll space so clicking a top provider tab can align
+   the last visible panel to the left edge in narrow 1xN layouts. */
+.panel-grid-scroll-tail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1px;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: -1;
+}
+
 #panel-grid.has-maximized-panel .panel-resize-handles {
   visibility: hidden;
   pointer-events: none;

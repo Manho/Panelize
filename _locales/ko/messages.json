@@ -1264,6 +1264,9 @@
   "panelUnmuteChipTitle": {
     "message": "$1 음소거 해제(클릭하여 포함)"
   },
+  "panelSwitchChipTitle": {
+    "message": "$1(으)로 전환"
+  },
   "panelMutedBadge": {
     "message": "제외됨"
   },

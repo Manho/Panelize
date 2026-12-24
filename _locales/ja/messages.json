@@ -1264,6 +1264,9 @@
   "panelUnmuteChipTitle": {
     "message": "$1のミュートを解除（クリックで一括送信・共有に含める）"
   },
+  "panelSwitchChipTitle": {
+    "message": "$1 に切り替え"
+  },
   "panelMutedBadge": {
     "message": "ミュート中"
   },

@@ -1258,6 +1258,9 @@
   "panelUnmuteChipTitle": {
     "message": "恢復 $1（點擊重新納入群發與分享）"
   },
+  "panelSwitchChipTitle": {
+    "message": "切換到 $1"
+  },
   "panelMutedBadge": {
     "message": "已停用"
   },

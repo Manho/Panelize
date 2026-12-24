@@ -1258,6 +1258,9 @@
   "panelUnmuteChipTitle": {
     "message": "取消屏蔽 $1（点击恢复参与群发与分享）"
   },
+  "panelSwitchChipTitle": {
+    "message": "切换到 $1"
+  },
   "panelMutedBadge": {
     "message": "已屏蔽"
   },

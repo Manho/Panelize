@@ -1264,6 +1264,9 @@
   "panelUnmuteChipTitle": {
     "message": "$1 aktivieren (klicken zum Einschließen)"
   },
+  "panelSwitchChipTitle": {
+    "message": "Zu $1 wechseln"
+  },
   "panelMutedBadge": {
     "message": "Stumm"
   },

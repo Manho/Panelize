@@ -329,6 +329,84 @@ function setupPanelGridScrollGuard() {
       panelGridTrustedScrollLeft = 0;
     }
   }, { passive: true });
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => {
+      updatePanelGridScrollTail();
+    });
+    observer.observe(grid);
+  }
+}
+
+// Add temporary trailing scroll space in narrow 1xN layouts so even the last
+// panels can be scrolled so their left edge sits at the left of the viewport.
+function updatePanelGridScrollTail() {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+
+  const isRowLayout = /^1x(\d+)$/.test(currentLayout || '') && currentLayout !== '1x1';
+  const panelEls = Array.from(grid.querySelectorAll(':scope > .panel-item'));
+  const lastPanel = panelEls[panelEls.length - 1];
+  let tail = grid.querySelector(':scope > .panel-grid-scroll-tail');
+  if (!tail) {
+    tail = document.createElement('div');
+    tail.className = 'panel-grid-scroll-tail';
+    tail.setAttribute('aria-hidden', 'true');
+    grid.appendChild(tail);
+  }
+
+  tail.style.display = 'none';
+  tail.style.width = '0px';
+
+  if (!isRowLayout || !lastPanel || panelEls.length < 2 || maximizedPanelId) {
+    return;
+  }
+
+  const baseScrollWidth = grid.scrollWidth;
+  if (baseScrollWidth <= grid.clientWidth + 1) {
+    return;
+  }
+
+  const gridStyle = getComputedStyle(grid);
+  const paddingRight = parseFloat(gridStyle.paddingRight) || 0;
+  const lastPanelWidth = lastPanel.getBoundingClientRect().width;
+  const extra = Math.max(0, grid.clientWidth - lastPanelWidth - paddingRight);
+  if (extra <= 1) {
+    return;
+  }
+
+  tail.style.display = 'block';
+  tail.style.left = '0px';
+  tail.style.width = `${baseScrollWidth + extra}px`;
+}
+
+// Clicking a top provider tab jumps to that panel window and aligns its left
+// edge with the left edge of the panel grid.
+function scrollPanelToLeftEdge(panelId) {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+
+  if (maximizedPanelId) {
+    restoreMaximizedPanel();
+  }
+
+  const panelEl = document.getElementById(panelId);
+  if (!panelEl) return;
+
+  updatePanelGridScrollTail();
+  const gridRect = grid.getBoundingClientRect();
+  const panelRect = panelEl.getBoundingClientRect();
+  const target = Math.max(0, grid.scrollLeft + panelRect.left - gridRect.left);
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  const clampedTarget = Math.min(target, max);
+
+  markPanelGridUserScrollIntent(1800);
+  panelGridTrustedScrollLeft = clampedTarget;
+  if (typeof grid.scrollTo === 'function') {
+    grid.scrollTo({ left: clampedTarget, behavior: 'smooth' });
+  } else {
+    grid.scrollLeft = clampedTarget;
+  }
 }
 
 // Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
@@ -483,6 +561,7 @@ async function init() {
 
   // Initialize panels
   await initializePanels();
+  updatePanelGridScrollTail();
 
   // Setup event listeners
   setupEventListeners();
@@ -1049,6 +1128,7 @@ function restoreMaximizedPanel() {
     });
     panelGrid.scrollLeft = preMaximizeScrollLeft;
     panelGridTrustedScrollLeft = preMaximizeScrollLeft;
+    updatePanelGridScrollTail();
   }
   preMaximizeScrollLeft = 0;
   syncDragHandlesVisibility();
@@ -3297,15 +3377,12 @@ function updatePanelSelectors() {
     selector.dataset.panelId = panel.id;
     selector.dataset.muted = muted ? 'true' : 'false';
 
-    const toggleLabel = muted
-      ? getLocalizedText('panelUnmuteChipTitle', 'Unmute $1 (click to include in Send All & Share)', [provider.name])
-      : getLocalizedText('panelMuteChipTitle', 'Mute $1 (click to exclude from Send All & Share)', [provider.name]);
+    const switchLabel = getLocalizedText('panelSwitchChipTitle', 'Switch to $1', [provider.name]);
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'panel-selector-toggle';
-    toggleBtn.title = toggleLabel;
-    toggleBtn.setAttribute('aria-label', toggleLabel);
-    toggleBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    toggleBtn.title = switchLabel;
+    toggleBtn.setAttribute('aria-label', switchLabel);
 
     const icon = createProviderIconImage(provider, 'provider-icon');
     const nameSpan = document.createElement('span');
@@ -3319,8 +3396,9 @@ function updatePanelSelectors() {
       toggleBtn.appendChild(muteIconTemplate.content.firstElementChild);
     }
 
-    toggleBtn.addEventListener('click', () => {
-      togglePanelMuted(panel.id);
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      scrollPanelToLeftEdge(panel.id);
     });
 
     const removeBtn = createIconButtonWithMarkup(
@@ -3345,6 +3423,8 @@ function updatePanelSelectors() {
 
     selectorsContainer.appendChild(selector);
   });
+
+  updatePanelGridScrollTail();
 }
 
 async function saveProviderConfiguration({ forceOrderMerge = false } = {}) {
@@ -5487,7 +5567,10 @@ function setLayout(layout) {
 
   // Adjust panel count if needed
   const targetCount = LAYOUT_PANEL_COUNTS[layout];
-  adjustPanelCount(targetCount);
+  adjustPanelCount(targetCount).then(() => {
+    updatePanelGridScrollTail();
+    syncPanelGridScrollTrust();
+  }).catch(() => {});
 
   // Save layout
   saveProviderConfiguration();
@@ -6109,6 +6192,7 @@ function setupLayoutWidthSlider() {
     const width = Number(slider.value);
     if (valueEl) valueEl.textContent = `${width}px`;
     panelResizeController?.setRowColumnWidth?.(width);
+    updatePanelGridScrollTail();
     syncPanelGridScrollTrust();
   });
 
@@ -6116,6 +6200,7 @@ function setupLayoutWidthSlider() {
   const resetRowColumnWidth = () => {
     if (!isRowLayoutWidthAdjustable()) return;
     panelResizeController?.setRowColumnWidth?.(null);
+    updatePanelGridScrollTail();
     syncPanelGridScrollTrust();
     syncLayoutWidthControl();
   };

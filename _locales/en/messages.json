@@ -1279,6 +1279,9 @@
   "panelUnmuteChipTitle": {
     "message": "Unmute $1 (click to include in Send All & Share)"
   },
+  "panelSwitchChipTitle": {
+    "message": "Switch to $1"
+  },
   "panelMutedBadge": {
     "message": "Muted"
   },

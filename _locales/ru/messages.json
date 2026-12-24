@@ -1264,6 +1264,9 @@
   "panelUnmuteChipTitle": {
     "message": "Включить $1 (нажмите, чтобы вернуть)"
   },
+  "panelSwitchChipTitle": {
+    "message": "Переключиться на $1"
+  },
   "panelMutedBadge": {
     "message": "Исключена"
   },
