@@ -240,6 +240,97 @@ let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
 
+// Horizontal scroll guard for 1xN narrow panels: focus()/scrollIntoView()
+// inside an iframe can make the browser scroll #panel-grid to the last panel
+// even when the user did not scroll. Keep the grid at the user's position
+// unless a real scroll gesture is in progress.
+const PANEL_SCROLL_INTENT_MESSAGE_TYPE = 'PANELIZE_PANEL_SCROLL_INTENT';
+let panelGridTrustedScrollLeft = 0;
+let panelGridUserScrollUntil = 0;
+let panelGridScrollGuardInstalled = false;
+
+function markPanelGridUserScrollIntent(duration = 500) {
+  panelGridUserScrollUntil = Math.max(panelGridUserScrollUntil, performance.now() + duration);
+}
+
+function syncPanelGridScrollTrust() {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  panelGridTrustedScrollLeft = Math.min(Math.max(0, grid.scrollLeft || 0), max);
+}
+
+function setupPanelGridScrollGuard() {
+  if (panelGridScrollGuardInstalled) return;
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  panelGridScrollGuardInstalled = true;
+  syncPanelGridScrollTrust();
+
+  let pointerActive = false;
+  const isInsideGrid = (target) => target === grid || (target instanceof Node && grid.contains(target));
+
+  window.addEventListener('wheel', (event) => {
+    if (isInsideGrid(event.target)) markPanelGridUserScrollIntent(450);
+  }, { capture: true, passive: true });
+
+  const markTouch = (event) => {
+    if (isInsideGrid(event.target)) markPanelGridUserScrollIntent(450);
+  };
+  window.addEventListener('touchstart', markTouch, { capture: true, passive: true });
+  window.addEventListener('touchmove', markTouch, { capture: true, passive: true });
+
+  window.addEventListener('keydown', (event) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '];
+    if (!keys.includes(event.key)) return;
+    if (document.activeElement === grid || (document.activeElement instanceof Node && grid.contains(document.activeElement)) || event.shiftKey) {
+      markPanelGridUserScrollIntent(500);
+    }
+  }, true);
+
+  grid.addEventListener('pointerdown', () => {
+    pointerActive = true;
+    markPanelGridUserScrollIntent(60000);
+  }, true);
+
+  window.addEventListener('pointermove', (event) => {
+    if (pointerActive && (event.buttons & 1)) markPanelGridUserScrollIntent(60000);
+  }, true);
+
+  const endPointer = () => {
+    if (!pointerActive) return;
+    pointerActive = false;
+    markPanelGridUserScrollIntent(450);
+  };
+  window.addEventListener('pointerup', endPointer, true);
+  window.addEventListener('pointercancel', endPointer, true);
+
+  // Wheel/touch gestures that start inside a panel iframe do not bubble to
+  // this document, so the content script forwards an intent message.
+  window.addEventListener('message', (event) => {
+    if (event?.data?.type !== PANEL_SCROLL_INTENT_MESSAGE_TYPE) return;
+    if (!Array.isArray(panels) || !panels.some((panel) => panel?.iframe?.contentWindow === event.source)) return;
+    markPanelGridUserScrollIntent(500);
+  });
+
+  grid.addEventListener('scroll', () => {
+    const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+    const current = grid.scrollLeft;
+    const now = performance.now();
+    const userScrolling = pointerActive || now < panelGridUserScrollUntil;
+    if (userScrolling) {
+      panelGridTrustedScrollLeft = Math.min(Math.max(0, current), max);
+      return;
+    }
+    const target = Math.min(Math.max(panelGridTrustedScrollLeft, 0), max);
+    if (Math.abs(current - target) > 1) {
+      grid.scrollLeft = target;
+    } else if (max === 0 && panelGridTrustedScrollLeft !== 0) {
+      panelGridTrustedScrollLeft = 0;
+    }
+  }, { passive: true });
+}
+
 // Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
 const DRAG_HANDLE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const MUTE_ACTIVE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
@@ -387,6 +478,7 @@ async function init() {
     storage: chrome.storage.local,
     label: t('panelResizeHandle')
   });
+  setupPanelGridScrollGuard();
   setupLayoutWidthSlider();
 
   // Initialize panels
@@ -923,6 +1015,7 @@ function maximizePanel(panelId) {
   if (!maximizedPanelId) {
     preMaximizeScrollLeft = panelGrid.scrollLeft || 0;
     panelGrid.scrollLeft = 0;
+    panelGridTrustedScrollLeft = 0;
   }
 
   maximizedPanelId = panelId;
@@ -955,6 +1048,7 @@ function restoreMaximizedPanel() {
       syncPanelMaximizeButton(el, false);
     });
     panelGrid.scrollLeft = preMaximizeScrollLeft;
+    panelGridTrustedScrollLeft = preMaximizeScrollLeft;
   }
   preMaximizeScrollLeft = 0;
   syncDragHandlesVisibility();
@@ -2189,7 +2283,7 @@ function handleProviderStatusMessage(event) {
         // input, and the restore pulled focus back before this message
         // arrived. Return focus to the panel the user actually chose.
         if (document.activeElement === document.getElementById('unified-input')) {
-          panel.iframe.focus();
+          panel.iframe.focus({ preventScroll: true });
           postToPanelFrame(panel, {
             type: 'PANELIZE_RESTORE_USER_FOCUS',
             context: 'multi-panel'
@@ -6015,12 +6109,14 @@ function setupLayoutWidthSlider() {
     const width = Number(slider.value);
     if (valueEl) valueEl.textContent = `${width}px`;
     panelResizeController?.setRowColumnWidth?.(width);
+    syncPanelGridScrollTrust();
   });
 
   // Double-click restores the default fit-to-window behaviour.
   const resetRowColumnWidth = () => {
     if (!isRowLayoutWidthAdjustable()) return;
     panelResizeController?.setRowColumnWidth?.(null);
+    syncPanelGridScrollTrust();
     syncLayoutWidthControl();
   };
   slider.addEventListener('dblclick', resetRowColumnWidth);

@@ -9346,10 +9346,29 @@
     }, { passive: true });
   }
 
+  // Wheel/touch gestures inside this panel iframe do not bubble to the
+  // multi-panel host. Forward an intent message so the host's horizontal
+  // scroll guard allows real manual scrolling while still blocking
+  // focus()/scrollIntoView() jumps.
+  function setupPanelScrollIntentForwarding() {
+    if (window.parent === window) return;
+    const notify = () => {
+      try {
+        window.parent.postMessage({ type: 'PANELIZE_PANEL_SCROLL_INTENT' }, '*');
+      } catch {
+        // Ignore cross-origin failures.
+      }
+    };
+    window.addEventListener('wheel', notify, { passive: true, capture: true });
+    window.addEventListener('touchstart', notify, { passive: true, capture: true });
+    window.addEventListener('touchmove', notify, { passive: true, capture: true });
+  }
+
   // Listen for messages from the multi-panel host
   setupSameOriginAccountNavigation();
   setupProviderLocationReporting();
   setupDeepSeekInstantResize();
+  setupPanelScrollIntentForwarding();
   setupPageWidthReporting();
   setupChatgptSentDraftTracking();
   resumePendingChatgptNewChatComposerClear();

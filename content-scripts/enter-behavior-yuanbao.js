@@ -23,7 +23,7 @@ function isYuanbaoSendEnabled(sendButton) {
 }
 
 function insertYuanbaoNewline(editor) {
-  editor.focus();
+  editor.focus({ preventScroll: true });
 
   for (const command of ['insertParagraph', 'insertLineBreak']) {
     try {
