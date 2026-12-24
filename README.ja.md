@@ -20,7 +20,7 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/v/iokalaafkmjffolodkkgbbccmofbglii?label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store version"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/users/iokalaafkmjffolodkkgbbccmofbglii?color=brightgreen" alt="Chrome Web Store users"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
-  <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/Manho/Panelize"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
   <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
@@ -51,7 +51,7 @@ Panelize は、1つのプロンプト（テキスト・画像・ドキュメン�
 
 ### 🎯 1回の入力で同時送信（送信確認付き）
 
-統一入力欄から標準搭載の14プロバイダー（13種類の AI チャット＋Google AI モード）と追加したカスタム AI サイト・API へ同時に送信できます。プレーンテキストの **Send All** / **Fill** は各パネルへの反映を確認してから入力欄をクリアするため、一部失敗しても下書きが失われず失敗したパネルだけ再試行できます。
+統一入力欄から、選択した最大12パネル（標準搭載の14プロバイダー：13種類の AI チャット＋Google AI モード、および追加したカスタム AI サイト・API から選択）へ同時に送信できます。プレーンテキストの **Send All** / **Fill** は各パネルへの反映を確認してから入力欄をクリアするため、一部失敗しても下書きが失われず失敗したパネルだけ再試行できます。
 
 ### 📎 PDF・ドキュメント・画像の一括添付
 
@@ -72,8 +72,8 @@ Panelize は、1つのプロンプト（テキスト・画像・ドキュメン�
 ### 🧩 カスタム AI サイト & OpenAI 互換 API
 
 内蔵プロバイダーの更新を待たずに、使いたい AI をそのまま追加できます：
-- **任意の AI サイト・セルフホスト Web UI：** `Perplexity`、`Mistral Le Chat`、`Poe`、`HuggingChat`、`muse.ai`、`Open WebUI`、`LibreChat`、`LobeChat` などの URL を貼り付けて、オリジン単位の最小権限で埋め込み可能。
-- **OpenAI 互換 API：** ローカルサーバー（CORS 設定不要の `Ollama`、`LM Studio`、`vLLM`）やクラウド API（`OpenRouter`、`DeepSeek API`、`OpenAI`）に接続し、`/models` 自動取得、ストリーミング Markdown / コード表示、画像・テキスト添付、端末内 `IndexedDB` 専用の API キー保存に対応。
+- **任意の AI サイト・セルフホスト Web UI：** `Perplexity`、`Mistral Le Chat`、`Poe`、`HuggingChat`、`muse.ai`、`Open WebUI`、`LibreChat`、`LobeChat` などの URL を貼り付けて、サイトごとの実行時権限（HTTPS サイトでログイン維持に必要な場合は関連する Cookie 同期オリジン権限を含む）で埋め込み可能。
+- **OpenAI 互換 API：** ローカルサーバー（CORS 設定不要の `Ollama`、`LM Studio`、`vLLM`）やクラウド API（`OpenRouter`、`DeepSeek API`、`OpenAI`）に接続し、設定画面での `/models` 取得（モデル一覧の読み込みを押すと保存・有効化前に対象オリジンの権限を要求し、同一オリジンの `/models` エンドポイントへ API キー入力時は `Authorization: Bearer` 付きで問い合わせます）、ストリーミング Markdown / コード表示、画像・テキスト添付、端末内 `IndexedDB` 専用の API キー保存に対応。
 - 詳しい手順は [カスタム AI & API セットアップガイド](https://panelize.dev/guides/add-custom-ai-and-api/) をご覧ください。
 
 <p align="center">
@@ -97,8 +97,8 @@ Panelize は、1つのプロンプト（テキスト・画像・ドキュメン�
 
 - **Panelize 運営サーバーなし・トラッキングなし・解析なし：** 中継サーバーやテレメトリは一切なく、MIT ライセンスでソースコードを公開しています。
 - **選択した AI サービスへ直接送信：** 入力したプロンプトや添付ファイルは、お使いのブラウザから選択した AI 公式サイトまたは API エンドポイントへ直接送信され、各サービスのプライバシーポリシーと利用規約が適用されます。
-- **ブラウザ管理ストレージと端末限定 API キー：** 設定はブラウザ管理ストレージに保存され、ブラウザ同期が有効な場合は一部設定が Chrome Sync で同期されることがあります。Prompt Library とカスタム設定はローカルに保存され、任意のカスタム API キーは**端末内の `IndexedDB` のみに保存**（Chrome Sync 対象外・JSON エクスポート除外、設定先エンドポイントへの `Authorization: Bearer` ヘッダー送信のみに使用）。
-- **最小限の実行時権限と透明な Cookie 処理：** オプションの標準プロバイダーやカスタム AI は有効化時にのみオリジン単位の権限を要求します。`declarativeNetRequest` は埋め込み防止ヘッダーの除去（Chrome 145+ では Panelize 自身のページに限定）とローカル API 向け `Origin` ヘッダー除去に使用します。`cookies` 権限はローカル内のみで2つの限定用途に使用します：① Grok 自身の WebSocket 接続への既存 `grok.com` セッション Cookie 転送（および Cookie 同意選択の保持）、② ChatGLM およびユーザー追加の HTTPS カスタムサイト向けに既存トップレベル非 `HttpOnly` Cookie を拡張機能の独立 CHIPS パーティションへ一方向ミラーリングしてログイン状態を維持。ストア版では GitHub 更新チェックを行いません。詳細は [PRIVACY.md](PRIVACY.md) をご覧ください。
+- **ブラウザ管理ストレージと端末限定 API キー：** 設定はブラウザ管理ストレージに保存され、ブラウザ同期が有効な場合は一部設定が Chrome Sync で同期されることがあります。Prompt Library とカスタム設定はローカルに保存され、任意のカスタム API キーは**端末内の `IndexedDB` のみに保存**（Chrome Sync 対象外・JSON エクスポート除外、設定先エンドポイント URL および設定画面でモデル一覧を読み込む際の同一オリジン `/models` 検出エンドポイントへの `Authorization: Bearer` ヘッダー送信のみに使用）。
+- **オンデマンドのホスト権限と透明な Cookie 処理：** オプションの標準プロバイダーやカスタム AI は、有効化・追加・設定画面でのモデル一覧読み込み時にのみ実行時ホスト権限を要求します（保存前のモデル一覧読み込みでは対象 API オリジンの権限を要求し、同一オリジンの `/models` エンドポイントへ問い合わせます）。認証や Cookie 同期が必要な場合は関連ホスト権限も併せて要求します（Qwen グローバル版の `auth.qwen.ai`、Google AI Studio の `alkalimakersuite-pa.clients6.google.com`、ChatGLM の関連 `http://chatglm.cn/*`、および共有ホスティング以外のサブドメイン HTTPS カスタムサイト向け `http://` または親ドメインワイルドカード `https://*.<domain>/*`・`http://*.<domain>/*`）。`declarativeNetRequest` は埋め込み防止ヘッダーの除去（Chrome 145+ では Panelize 自身のページに限定）とローカル API 向け `Origin` ヘッダー除去に使用します。`cookies` 権限はローカル内のみで2つの限定用途に使用します：① トップレベルの Multi-Panel タブから Grok 自身の `wss://grok.com/*` WebSocket 接続へ既存の `grok.com` セッション Cookie をセッション限定で転送（および Grok の Cookie 同意選択を保持）、② ChatGLM およびユーザー追加の HTTPS カスタムサイト向けに既存トップレベル非 `HttpOnly` Cookie を拡張機能の独立 CHIPS パーティションへ一方向ミラーリングしてログイン状態を維持。Cookie の値は Panelize の設定に保存されず、Panelize 運営サーバーや無関係な第三者へ送信されることは一切ありません。ストア版では GitHub 更新チェックを行いません。詳細は [PRIVACY.md](PRIVACY.md) をご覧ください。
 
 ---
 
@@ -106,7 +106,7 @@ Panelize は、1つのプロンプト（テキスト・画像・ドキュメン�
 
 ### 標準搭載プロバイダー（14種：13 AI チャット＋Google AI モード）
 
-基本8種はそのまま利用でき、`*` 付きの6種は**設定**でオンにした際にのみ対象オリジンの権限を要求します。
+基本8種はそのまま利用でき、`*` 付きの6種は**設定**でオンにした際にのみ対象プロバイダーに必要なホスト権限（認証・API・Cookie 同期用の関連オリジンを含む）を要求します。
 
 - ChatGPT
 - Claude
@@ -199,7 +199,7 @@ Panelize は、1つのプロンプト（テキスト・画像・ドキュメン�
 → はい。各パネルの **Mute** でセッション中の同時送信・共有から除外、**Maximize** でリロードなしの全画面表示、ヘッダーのドラッグで `Element.prototype.moveBefore()` によるリロードなし並び替えが可能です。
 
 **なぜ `cookies` やヘッダー変更の権限が必要なのですか？**
-→ 埋め込み表示のために `declarativeNetRequest` でフレーム制限ヘッダーを除去（Chrome 145+ では Panelize ページ内のみ）し、ローカル API 向けに `Origin` ヘッダーを除去するためです。また `cookies` 権限はローカル内でのみ、Grok の WebSocket 接続へのセッション転送（および Cookie 同意保持）と、ChatGLM / ユーザー追加 HTTPS カスタムサイトの非 `HttpOnly` Cookie 一方向ミラーリングに使用します。詳細は [PRIVACY.md](PRIVACY.md) をご覧ください。
+→ 埋め込み表示のために `declarativeNetRequest` でフレーム制限ヘッダーを除去（Chrome 145+ では Panelize ページ内のみ）し、ローカル API 向けに `Origin` ヘッダーを除去するためです。また `cookies` 権限はローカル内でのみ、トップレベルの Multi-Panel タブから Grok 自身の `wss://grok.com/*` WebSocket 接続へのセッション限定 Cookie 転送（および Grok の Cookie 同意保持）と、ChatGLM / ユーザー追加 HTTPS カスタムサイトのトップレベル非 `HttpOnly` Cookie 一方向ミラーリングに使用します。Cookie の値は Panelize の設定に保存されず、Panelize 運営サーバーや無関係な第三者へ送信されることは一切ありません。詳細は [PRIVACY.md](PRIVACY.md) をご覧ください。
 
 **AI 各社の利用規約（ToS）に違反しませんか？**
 → Panelize は独立したオープンソースプロジェクトであり、いずれの AI プロバイダーとも提携・承認関係にありません。ブラウザ上で各社の公式サイトをご自身のログインで開き、送信操作時のみプロンプトを送信します。利用規約は各社で異なり変更される場合もあるため、ご利用になるサービスの規約をご自身でご確認ください。

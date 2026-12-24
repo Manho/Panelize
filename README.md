@@ -20,7 +20,7 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/v/iokalaafkmjffolodkkgbbccmofbglii?label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store version"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/users/iokalaafkmjffolodkkgbbccmofbglii?color=brightgreen" alt="Chrome Web Store users"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
-  <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/Manho/Panelize"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
   <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
@@ -51,7 +51,7 @@ Need models outside the built-in list? You can also add almost any AI chat websi
 
 ### 🎯 Ask Once, Compare All (with Verified Delivery)
 
-Send one prompt from the unified input bar to 14 built-in providers (13 AI chatbots plus Google AI Mode) and any custom AI websites or APIs simultaneously. Plain-text **Send All** and **Fill** verify per-panel delivery before clearing the shared draft—if a panel fails, your draft stays intact and you can retry only the failed panels.
+Send one prompt from the unified input bar to up to 12 selected panels at once—chosen from 14 built-in providers (13 AI chatbots plus Google AI Mode) and any custom AI websites or APIs. Plain-text **Send All** and **Fill** verify per-panel delivery before clearing the shared draft—if a panel fails, your draft stays intact and you can retry only the failed panels.
 
 ### 📎 Unified Document & Image Uploads
 
@@ -72,8 +72,8 @@ Choose from **22 layouts** supporting up to **12 panels** (`1×1`–`1×12`, `2�
 ### 🧩 Custom AI Websites & OpenAI-Compatible APIs
 
 Add new models and services without waiting for an extension update:
-- **AI Websites & Self-Hosted Web UIs:** Paste URLs such as `Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`, `LibreChat`, or `LobeChat` with scoped per-origin runtime permissions and generic composer support.
-- **OpenAI-Compatible APIs:** Connect local servers (`Ollama` works out of the box with zero CORS setup, `LM Studio`, `vLLM`) or cloud endpoints (`OpenRouter`, `DeepSeek API`, `OpenAI`) with `/models` auto-discovery, streaming Markdown/code rendering, image and plain-text file attachments, and strictly device-local `IndexedDB` API key storage.
+- **AI Websites & Self-Hosted Web UIs:** Paste URLs such as `Perplexity`, `Mistral Le Chat`, `Poe`, `HuggingChat`, `muse.ai`, `Open WebUI`, `LibreChat`, or `LobeChat` with per-site runtime permissions (including companion cookie-sync origins for HTTPS sites when needed to stay signed in) and generic composer support.
+- **OpenAI-Compatible APIs:** Connect local servers (`Ollama` works out of the box with zero CORS setup, `LM Studio`, `vLLM`) or cloud endpoints (`OpenRouter`, `DeepSeek API`, `OpenAI`) with `/models` discovery in Settings (clicking **Load models** requests that origin's permission before saving and queries its same-origin `/models` endpoint, sending your API key if entered), streaming Markdown/code rendering, image and plain-text file attachments, and strictly device-local `IndexedDB` API key storage.
 - Read the [Custom AI & API Setup Guide](https://panelize.dev/guides/add-custom-ai-and-api/) for step-by-step examples.
 
 <p align="center">
@@ -97,8 +97,8 @@ Turn any multi-model comparison into a clean, shareable image to copy to your cl
 
 - **No Panelize server, no tracking, no analytics:** The extension has no backend relay and collects no telemetry. All source code is public under the MIT license.
 - **Direct to your chosen providers:** Prompts and attached files go directly from your browser to the AI provider websites or API endpoints you select, under their own privacy policies and terms.
-- **Browser-managed storage & local-only API keys:** Supported preferences use browser-managed storage (and may sync through Chrome Sync when enabled). Prompt Library and custom provider configs stay in local browser storage. Optional Custom API keys are stored **strictly on your local device in `IndexedDB`**—never synced via Chrome Sync, never included in JSON exports, and sent solely in `Authorization: Bearer` headers to your configured endpoint.
-- **Scoped permissions & transparent cookie handling:** Optional built-in providers and custom sites/APIs request origin-scoped runtime permissions only when you enable them. `declarativeNetRequest` removes frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) and omits the `chrome-extension://` `Origin` header on Custom API requests so local servers like Ollama work without manual CORS config. The `cookies` permission is used strictly locally to forward existing `grok.com` session cookies on Grok's own WebSocket connections (and preserve Grok cookie consent), and to mirror existing top-level non-`HttpOnly` cookies one-way into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites so embedded panels stay signed in. Store builds do not perform GitHub update checks. See [PRIVACY.md](PRIVACY.md) for the full breakdown.
+- **Browser-managed storage & local-only API keys:** Supported preferences use browser-managed storage (and may sync through Chrome Sync when enabled). Prompt Library and custom provider configs stay in local browser storage. Optional Custom API keys are stored **strictly on your local device in `IndexedDB`**—never synced via Chrome Sync, never included in JSON exports, and sent solely in `Authorization: Bearer` headers to your configured endpoint URL (and its same-origin `/models` discovery endpoint when loading models in Settings).
+- **On-demand host permissions & transparent cookie handling:** Optional built-in providers and custom sites/APIs request runtime host permissions only when you enable, add, or click **Load models** for them (pre-save model discovery requests that API origin and queries its same-origin `/models` endpoint). Where needed for login or API access, optional providers also request companion origins (such as `auth.qwen.ai` for Qwen Global, `alkalimakersuite-pa.clients6.google.com` for Google AI Studio, companion `http://chatglm.cn/*` for ChatGLM, and companion `http://` or parent-domain wildcard `https://*.<domain>/*` / `http://*.<domain>/*` cookie-sync permissions for HTTPS custom sites on non-shared-hosting subdomains). `declarativeNetRequest` removes frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) and omits the `chrome-extension://` `Origin` header on Custom API requests so local servers like Ollama work without manual CORS config. The `cookies` permission is used strictly locally to attach existing `grok.com` session cookies to Grok's own `wss://grok.com/*` WebSocket connections from top-level Multi-Panel tabs (session-only) and preserve your Grok cookie consent choices, and to mirror existing top-level non-`HttpOnly` cookies one-way into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites so embedded panels stay signed in; cookie values are not saved in Panelize's settings and are never sent to Panelize-operated servers or unrelated third parties. Store builds do not perform GitHub update checks. See [PRIVACY.md](PRIVACY.md) for the full breakdown.
 
 ---
 
@@ -106,7 +106,7 @@ Turn any multi-model comparison into a clean, shareable image to copy to your cl
 
 ### Built-in Providers (14 — 13 AI Chatbots + Google AI Mode)
 
-Eight core providers work out of the box; six optional built-in providers (`Qwen`, `Zhipu`, `Z.ai`, `Yuanbao`, `Google AI Studio`) can be enabled in **Settings** with origin-scoped permissions.
+Eight core providers work out of the box; six optional built-in providers (`Qwen`, `Zhipu`, `Z.ai`, `Yuanbao`, `Google AI Studio`) can be enabled in **Settings** with on-demand host permissions.
 
 <table align="center">
   <tr>
@@ -135,7 +135,7 @@ Eight core providers work out of the box; six optional built-in providers (`Qwen
   </tr>
 </table>
 
-<p align="center"><sub><sup>*</sup> Optional built-in provider — enable in Settings when needed (requests host access only for that provider's origin).</sub></p>
+<p align="center"><sub><sup>*</sup> Optional built-in provider — enable in Settings when needed (requests host access only for that provider's required origin(s), including companion auth/API/cookie origins where needed).</sub></p>
 
 ### 🔌 Custom AI Websites & OpenAI-Compatible APIs
 
@@ -216,7 +216,7 @@ Customize shortcuts at `chrome://extensions/shortcuts` (or `edge://extensions/sh
 → Yes. Open **Settings → Add custom AI** (or click **Add custom AI / More providers…** in the `+` or `⇄` panel menu) and choose **AI Website**, **Local / Self-hosted Web**, or **OpenAI-compatible API**. See the [Custom AI & API Setup Guide](https://panelize.dev/guides/add-custom-ai-and-api/).
 
 **Why does Panelize request `cookies` and header permissions?**
-→ Panelize uses `declarativeNetRequest` to strip frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) so provider websites can load in panels, and to omit the extension `Origin` header for local APIs like Ollama. It uses the `cookies` API locally in two narrow cases: forwarding existing `grok.com` session cookies on Grok's own WebSocket connection (plus preserving Grok cookie consent), and one-way mirroring of existing non-`HttpOnly` cookies into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites. Nothing is sent to Panelize servers or unrelated third parties. Read [PRIVACY.md](PRIVACY.md) for the complete permission table.
+→ Panelize uses `declarativeNetRequest` to strip frame-blocking headers (scoped to Panelize's own pages on Chrome 145+) so provider websites can load in panels, and to omit the extension `Origin` header for local APIs like Ollama. It uses the `cookies` API strictly locally in two narrow cases: attaching existing `grok.com` session cookies to Grok's own `wss://grok.com/*` WebSocket connections from top-level Multi-Panel tabs (session-only) plus preserving your Grok cookie consent choices, and mirroring existing top-level non-`HttpOnly` cookies one-way into the extension's isolated CHIPS partition for ChatGLM and user-added HTTPS custom sites. Cookie values are not saved in Panelize's settings and are never sent to Panelize-operated servers or unrelated third parties. Read [PRIVACY.md](PRIVACY.md) for the complete permission table.
 
 **Does using Panelize violate AI providers' Terms of Service?**
 → Panelize is an independent open-source project and is not affiliated with or endorsed by any AI provider. It opens each provider's official website in your browser using your own login and submits prompts only when you trigger a send. Because Terms of Service vary by provider and can change, please review the terms of the services you rely on—we cannot guarantee how any third-party provider interprets them.

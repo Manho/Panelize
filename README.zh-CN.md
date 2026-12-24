@@ -20,7 +20,7 @@
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/v/iokalaafkmjffolodkkgbbccmofbglii?label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store version"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/users/iokalaafkmjffolodkkgbbccmofbglii?color=brightgreen" alt="Chrome Web Store users"></a>
   <a href="https://chromewebstore.google.com/detail/panelize/iokalaafkmjffolodkkgbbccmofbglii"><img src="https://img.shields.io/chrome-web-store/rating/iokalaafkmjffolodkkgbbccmofbglii" alt="Chrome Web Store rating"></a>
-  <a href="https://github.com/Manho/Panelize/stargazers"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/Manho/Panelize"><img src="https://img.shields.io/github/stars/Manho/Panelize?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
   <a href="https://microsoftedge.microsoft.com/addons/detail/panelize/ngmejfmhbijfhhbaomijdhnanglepeak"><img src="https://img.shields.io/badge/Microsoft%20Edge-Add--ons-0078D7.svg" alt="Microsoft Edge Add-ons"></a>
 </p>
@@ -51,7 +51,7 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 
 ### 🎯 一次提问，同时对比（支持送达校验）
 
-在底部统一输入栏输入一次内容，即可同时发送到14个内置平台（13个AI对话服务+Google AI模式）以及自定义AI网站或API面板。纯文本**Send All**与**填入**均会校验每个面板的真实送达结果，部分或全部失败时保留输入草稿，并支持只对失败面板一键重试。
+在底部统一输入栏输入一次内容，即可同时发送到最多12个已选面板（可从14个内置平台—13个AI对话服务+Google AI模式—以及自定义AI网站或API中自由组合）。纯文本**Send All**与**填入**均会校验每个面板的真实送达结果，部分或全部失败时保留输入草稿，并支持只对失败面板一键重试。
 
 ### 📎 统一上传PDF、文档与图片
 
@@ -72,8 +72,8 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 ### 🧩 自定义AI网站与OpenAI兼容API
 
 无需等待扩展更新，随时接入你想用的AI服务：
-- **绝大多数AI网站与本地/自建网页端：** 直接粘贴`Perplexity`、`Mistral Le Chat`、`Poe`、`HuggingChat`、`muse.ai`、秘塔、`Open WebUI`、`LibreChat`、`LobeChat`等地址，按域名最小权限授权并支持通用输入框发送。
-- **OpenAI兼容API：** 直连本地模型服务（`Ollama`免配CORS开箱即连、`LM Studio`、`vLLM`）或云端接口（`OpenRouter`、`DeepSeek API`、硅基流动等），支持`/models`一键拉取模型列表、流式Markdown/代码渲染、图片与纯文本文档附件，以及严格仅存本机`IndexedDB`的API Key。
+- **绝大多数AI网站与本地/自建网页端：** 直接粘贴`Perplexity`、`Mistral Le Chat`、`Poe`、`HuggingChat`、`muse.ai`、秘塔、`Open WebUI`、`LibreChat`、`LobeChat`等地址，按站点请求运行时权限（HTTPS站点在需要维持登录态时会一并请求配套Cookie同步域名权限）并支持通用输入框发送。
+- **OpenAI兼容API：** 直连本地模型服务（`Ollama`免配CORS开箱即连、`LM Studio`、`vLLM`）或云端接口（`OpenRouter`、`DeepSeek API`、硅基流动等），支持在设置中通过`/models`拉取模型列表（点击拉取模型会在保存启用前请求该源权限，并向同源`/models`端点发起请求，若已填写API Key则附带`Authorization: Bearer`请求头）、流式Markdown/代码渲染、图片与纯文本文档附件，以及严格仅存本机`IndexedDB`的API Key。
 - 详细配置步骤请查看[自定义AI与API接入指南](https://panelize.dev/zh/guides/add-custom-ai-and-api/)。
 
 <p align="center">
@@ -97,8 +97,8 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 
 - **无Panelize服务器、无追踪、无统计埋点：** 扩展本身不含中转服务器或数据分析代码，源码按MIT协议完全公开。
 - **直接发往你选择的AI服务：** 你发送的提示词与附件由浏览器直接提交到你勾选的AI官网会话或自定义API地址，受对应服务商各自的隐私政策与条款约束。
-- **浏览器存储与严格本机的API Key：** 扩展偏好设置使用浏览器托管存储（开启Chrome同步时可能随浏览器同步）；Prompt Library与自定义平台配置保存在本地浏览器存储中；可选填写的自定义API Key**严格仅保存在本机`IndexedDB`**，绝不随Chrome同步、绝不写入JSON备份导出，仅作为`Authorization: Bearer`请求头发往你配置的接口地址。
-- **按需授权与透明的Cookie/响应头机制：** 可选内置平台与自定义网站/API仅在你主动启用时请求对应域名的运行时权限。`declarativeNetRequest`用于移除防嵌入响应头（Chrome 145+收窄至仅对Panelize自身页面生效）并在请求本地API（如Ollama）时去掉`chrome-extension://`的`Origin`头以实现免配CORS。`cookies`权限严格仅在本地用于两种明确场景：在Grok自身的WebSocket连接上转发已有的`grok.com`会话Cookie（并保留你的Grok Cookie偏好选择），以及为智谱清言和用户添加的HTTPS自定义网站将现有顶层非`HttpOnly` Cookie单向镜像到扩展独立CHIPS分区以保持登录态。商店安装版本不会请求GitHub更新检查。完整说明请参阅[PRIVACY.md](PRIVACY.md)。
+- **浏览器存储与严格本机的API Key：** 扩展偏好设置使用浏览器托管存储（开启Chrome同步时可能随浏览器同步）；Prompt Library与自定义平台配置保存在本地浏览器存储中；可选填写的自定义API Key**严格仅保存在本机`IndexedDB`**，绝不随Chrome同步、绝不写入JSON备份导出，仅作为`Authorization: Bearer`请求头发往你配置的接口地址（以及在设置中拉取模型列表时发往其同源`/models`发现端点）。
+- **按需授权与透明的Cookie/响应头机制：** 可选内置平台与自定义网站/API仅在你主动启用、添加或在设置中点击拉取模型时请求运行时主机权限（保存前拉取模型会请求该API源并查询其同源`/models`端点）。在登录或接口需要时，可选平台还会请求配套主机权限（例如Qwen海外版的`auth.qwen.ai`、Google AI Studio的`alkalimakersuite-pa.clients6.google.com`、智谱清言的配套`http://chatglm.cn/*`，以及非共享托管子域HTTPS自定义网站的配套`http://`或父域通配`https://*.<domain>/*`、`http://*.<domain>/*` Cookie同步权限）。`declarativeNetRequest`用于移除防嵌入响应头（Chrome 145+收窄至仅对Panelize自身页面生效）并在请求本地API（如Ollama）时去掉`chrome-extension://`的`Origin`头以实现免配CORS。`cookies`权限严格仅在本地用于两种明确场景：在顶层Multi-Panel标签页中将已有的`grok.com`会话Cookie仅限当前浏览器会话转发给Grok自身的`wss://grok.com/*` WebSocket连接（并保留你的Grok Cookie偏好选择），以及为智谱清言和用户添加的HTTPS自定义网站将现有顶层非`HttpOnly` Cookie单向镜像到扩展独立CHIPS分区以保持登录态；Cookie值不会保存在Panelize设置中，也绝不会发送给Panelize运营的服务器或任何无关第三方。商店安装版本不会请求GitHub更新检查。完整说明请参阅[PRIVACY.md](PRIVACY.md)。
 
 ---
 
@@ -106,7 +106,7 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 
 ### 内置平台（14个：13个AI对话服务+Google AI模式）
 
-前8个核心平台开箱即用；带`*`号的6个可选内置平台可在**设置**中按需开启并仅授予对应域名权限：
+前8个核心平台开箱即用；带`*`号的6个可选内置平台可在**设置**中按需开启，并仅授予对应平台所需的域名权限（含必要的登录/接口或Cookie配套域名）：
 
 - ChatGPT
 - Claude
@@ -168,7 +168,7 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 
 1. **先登录各平台账号**：先在普通网页标签页登录ChatGPT、Claude、Gemini等
 2. **按`Cmd/Ctrl + Shift + E`**：打开Panelize
-3. **选择布局或添加自定义AI**：最多可同屏开启12个面板，也可点`+` → **添加自定义AI / 更多平台…**接入Perplexity、Ollama、OpenRouter等
+3. **选择布局或添加自定义AI**：最多可同屏开启12个面板，也可点`+` → <strong>添加自定义AI / 更多平台…</strong>接入Perplexity、Ollama、OpenRouter等
 4. **输入（或添加文档/图片）并发送**：一次发送到所有未屏蔽的面板
 
 ---
@@ -202,7 +202,7 @@ Panelize是一个免费、开源的Chrome与Microsoft Edge扩展：一次输入�
 → 可以。打开**设置 → 添加自定义AI**（或在面板`+` / `⇄`菜单中点击**添加自定义AI / 更多平台…**），选择**AI网站**、**本地/自建网页端**或**OpenAI兼容API**即可。详见[自定义AI与API接入指南](https://panelize.dev/zh/guides/add-custom-ai-and-api/)。
 
 **为什么Panelize需要`cookies`和修改响应头权限？**
-→ Panelize使用`declarativeNetRequest`移除防嵌入响应头（Chrome 145+仅限Panelize自身页面生效）以在面板内加载AI网站，并在请求本地API（如Ollama）时移除扩展`Origin`头；`cookies`权限严格仅在本地用于Grok WebSocket会话转发（及保留Cookie偏好选择）和智谱清言/用户添加HTTPS自定义站点的非`HttpOnly` Cookie单向CHIPS分区镜像，绝不向Panelize或无关第三方发送数据。完整说明见[PRIVACY.md](PRIVACY.md)。
+→ Panelize使用`declarativeNetRequest`移除防嵌入响应头（Chrome 145+仅限Panelize自身页面生效）以在面板内加载AI网站，并在请求本地API（如Ollama）时移除扩展`Origin`头；`cookies`权限严格仅在本地用于两项限定用途：在顶层Multi-Panel标签页中将已有的`grok.com`会话Cookie按会话转发给Grok自身的`wss://grok.com/*` WebSocket连接（并保留Cookie偏好选择），以及为智谱清言和用户添加的HTTPS自定义站点将顶层非`HttpOnly` Cookie单向镜像到扩展独立CHIPS分区。Cookie值不会保存在Panelize设置中，也绝不会发送给Panelize运营的服务器或任何无关第三方。完整说明见[PRIVACY.md](PRIVACY.md)。
 
 **使用Panelize会违反各家AI的服务条款吗？**
 → Panelize是独立开源项目，与任何AI厂商均无关联或背书关系。它仅在你的浏览器中打开各家官网、复用你自己的登录态，并仅在你主动发送时提交内容。由于各家服务条款不同且可能调整，请自行确认你所依赖平台的条款——我们无法对任何第三方平台的条款解释作出保证。
