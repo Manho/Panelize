@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/promo-en-poster.webp" alt="Panelize デモ：ChatGPT、Claude、Gemini、DeepSeek に一度に質問して回答を並べて比較" width="800">
+  <img src="assets/screenshots/promo-en.gif" alt="Panelize デモ：複数の AI に一度に質問して回答を並べて比較" width="800">
   <br>
   <a href="https://youtu.be/kCRXBVeXbrA">▶ 高画質の動画を見る</a> · <a href="https://panelize.dev">🌐 panelize.dev</a>
 </p>

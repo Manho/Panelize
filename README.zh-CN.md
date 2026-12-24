@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/promo-zh-poster.webp" alt="Panelize演示：一次提问，并排对比ChatGPT、Claude、Gemini、DeepSeek的回答" width="800">
+  <img src="assets/screenshots/promo-zh.gif" alt="Panelize演示：一次提问，并排对比ChatGPT、Claude、Gemini、DeepSeek的回答" width="800">
   <br>
   <a href="https://youtu.be/rL9m86Z4f9Y">▶ 观看高清视频</a> · <a href="https://panelize.dev/zh/">🌐 官网panelize.dev</a>
 </p>
