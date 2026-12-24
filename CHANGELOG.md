@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.3 - 2026-12-24
+- Add per-panel Copy Chat Link button and top-toolbar Copy All Links button (skipping muted and Custom API panels, localized across all 10 languages, zero new permissions) (#146, #160).
+- Fix Open in new tab to resolve live SPA conversation URLs instead of falling back to provider homepages, and update qwen-cn and chatglm conversation URL recognition rules (#146, #160).
+- Add centered non-overlapping toast feedback and strip credentials and sensitive query parameters on custom web fallback URLs (#146, #160).
+
 ## 2.4.2 - 2026-12-23
 - Fix silent first-turn Send All misses on zero-state Gemini panels by bounding cross-origin iframe `requestIdleCallback` starvation (including `timeout: 0` callbacks) during initial hydration (#154, #155).
 - Scope Gemini send-button discovery to the active composer, exclude localized stop-generation controls across supported languages (including Italian and Russian), and verify actual submission landing before reporting success (#154, #155).
