@@ -8,6 +8,8 @@
  */
 
 export const PANEL_COLUMN_WEIGHTS_KEY = 'panelColumnWeights';
+/** Uniform column width (px) for 1xN row layouts, null for auto fit. */
+export const PANEL_ROW_COLUMN_WIDTH_KEY = 'panelRowColumnWidth';
 /** Columns are not dragged narrower than this (or than they already are). */
 export const PANEL_RESIZE_MIN_WIDTH = 200;
 /** Arrow keys move a focused handle this far. */
@@ -105,12 +107,24 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     return;
   }
   let weightsByLayout = {};
+  let rowColumnWidth = null;
   try {
     const stored = await storage.get(PANEL_COLUMN_WEIGHTS_KEY);
     weightsByLayout = stored?.[PANEL_COLUMN_WEIGHTS_KEY] || {};
+    const storedRowWidth = await storage.get(PANEL_ROW_COLUMN_WIDTH_KEY);
+    const rowWidthValue = Number(storedRowWidth?.[PANEL_ROW_COLUMN_WIDTH_KEY]);
+    if (Number.isFinite(rowWidthValue) && rowWidthValue > 0) {
+      rowColumnWidth = Math.round(rowWidthValue);
+    }
   } catch (error) {
     console.warn('[Panel resize] Could not load column widths:', error);
   }
+
+  /** Column count of a 1xN row layout, or 0 for any other layout. */
+  const getRowColumnCount = () => {
+    const match = /^1x(\d+)$/.exec(getLayout() || '');
+    return match ? Number(match[1]) : 0;
+  };
 
   const layer = document.createElement('div');
   layer.className = 'panel-resize-handles';
@@ -155,9 +169,26 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
 
   const applyLayout = () => {
     grid.style.gridTemplateColumns = '';
+    const rowColumns = getRowColumnCount();
+    if (rowColumns > 1 && rowColumnWidth) {
+      // Uniform fixed width for every panel of a 1xN layout; the grid scrolls
+      // sideways when the columns no longer fit the window.
+      grid.style.gridTemplateColumns = `repeat(${rowColumns}, ${rowColumnWidth}px)`;
+      renderHandles();
+      return;
+    }
     const { widths, minWidth } = readGrid(grid);
     const weights = weightsByLayout[getLayout()];
     applyWeights(isValidColumnWeights(weights, widths.length) && widths.length > 1 ? weights : null, minWidth);
+  };
+
+  const setRowColumnWidth = (width) => {
+    const next = Number.isFinite(Number(width)) && Number(width) > 0 ? Math.round(Number(width)) : null;
+    rowColumnWidth = next;
+    applyLayout();
+    storage.set({ [PANEL_ROW_COLUMN_WIDTH_KEY]: next }).catch((error) => {
+      console.warn('[Panel resize] Could not save row column width:', error);
+    });
   };
 
   const moveEdge = (state, delta) => {
@@ -223,5 +254,9 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
   new MutationObserver(applyLayout).observe(grid, { attributes: true, attributeFilter: ['class'] });
   new ResizeObserver(renderHandles).observe(grid);
   applyLayout();
-  return { refresh: renderHandles };
+  return {
+    refresh: renderHandles,
+    setRowColumnWidth,
+    getRowColumnWidth: () => rowColumnWidth
+  };
 }

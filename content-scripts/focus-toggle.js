@@ -130,7 +130,7 @@ function focusProviderInput() {
     if (!canFocusWithoutUserActivation()) {
       return false;
     }
-    input.focus();
+    input.focus({ preventScroll: true });
     // For contenteditable elements, also set cursor at end
     if (input.isContentEditable) {
       const selection = window.getSelection();

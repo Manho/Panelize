@@ -21,7 +21,7 @@ function isQwenChinaInput(element) {
 }
 
 function insertQwenChinaNewline(editor) {
-  editor.focus();
+  editor.focus({ preventScroll: true });
 
   let inserted = false;
   try {

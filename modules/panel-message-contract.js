@@ -256,6 +256,22 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
     receiverFiles: ['multi-panel/multi-panel.js']
   }),
   freezeContractEntry({
+    type: 'PANELIZE_PANEL_SCROLL_INTENT',
+    action: null,
+    direction: 'frame-to-host',
+    payloadFields: ['type'],
+    senderFiles: ['content-scripts/text-injection-all-providers.js'],
+    receiverFiles: ['multi-panel/multi-panel.js']
+  }),
+  freezeContractEntry({
+    type: 'PANELIZE_PANEL_SCROLL_POINTER_UP',
+    action: null,
+    direction: 'frame-to-host',
+    payloadFields: ['type'],
+    senderFiles: ['content-scripts/text-injection-all-providers.js'],
+    receiverFiles: ['multi-panel/multi-panel.js']
+  }),
+  freezeContractEntry({
     type: 'PANELIZE_PROVIDER_BUSY',
     action: null,
     direction: 'frame-to-host',

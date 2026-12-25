@@ -153,6 +153,16 @@
           </button>
         </div>
         <div class="modal-body">
+          <div class="layout-width-section">
+            <div class="layout-width-control" id="layout-width-control" title="1×N 布局的窗口宽度（最小为原始大小，拉到最右单屏显示一个 AI，双击恢复自适应）">
+              <div class="layout-width-row">
+                <span class="layout-width-label">窗口宽度</span>
+                <input type="range" id="layout-width-slider" min="200" max="2000" step="10" value="400" aria-label="窗口宽度">
+                <span class="layout-width-value" id="layout-width-value">400px</span>
+              </div>
+              <button type="button" class="layout-width-reset" id="layout-width-reset" title="恢复默认的自适应宽度">重置</button>
+            </div>
+          </div>
           <div class="layout-options">
             <button class="layout-option" data-layout="1x1" title="Single Panel">
               <div class="layout-preview layout-1x1-preview">

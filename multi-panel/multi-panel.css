@@ -524,9 +524,30 @@ body {
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
   position: relative;
+}
+
+#panel-grid::-webkit-scrollbar {
+  height: 17px;
+}
+
+#panel-grid::-webkit-scrollbar-track {
+  background: var(--paper-2);
+}
+
+#panel-grid::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 2px solid var(--paper-2);
+  border-radius: 9px;
+  min-width: 52px;
+}
+
+#panel-grid::-webkit-scrollbar-thumb:hover {
+  background: var(--line-hover);
+}
+
+#panel-grid::-webkit-scrollbar-corner {
+  background: var(--paper-2);
 }
 
 /* Single-Panel Maximize Overlay (zero-reload architecture: siblings stay mounted) */
@@ -1754,6 +1775,91 @@ body {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+/* Panel width slider in the layout modal body (1xN layouts only) */
+.layout-width-section {
+  margin-bottom: 16px;
+}
+
+.layout-width-section .layout-width-control {
+  flex: none;
+  width: 100%;
+}
+
+.layout-width-control {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  transition: opacity 0.15s;
+}
+
+.layout-width-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.layout-width-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.layout-width-control.is-disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.layout-width-reset {
+  align-self: flex-end;
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.layout-width-reset:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-hover);
+  color: var(--ink);
+}
+
+.layout-width-reset:active {
+  background: var(--surface-muted);
+}
+
+.layout-width-reset:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.layout-width-control input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.layout-width-value {
+  flex: none;
+  min-width: 42px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
 }
 
 .header-action-btn {

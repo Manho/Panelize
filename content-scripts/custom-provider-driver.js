@@ -383,17 +383,20 @@
       return false;
     }
 
-    if (options !== undefined) {
-      try {
-        element.focus(options);
-        return true;
-      } catch {
-        // Fall through to plain focus() for environments that reject focus options.
-      }
+    const focusOptions = options === undefined ? { preventScroll: true } : options;
+    try {
+      element.focus(focusOptions);
+      return true;
+    } catch {
+      // Fall through to plain focus() for environments that reject focus options.
     }
 
-    element.focus();
-    return true;
+    try {
+      element.focus();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function restoreUserFocus() {
