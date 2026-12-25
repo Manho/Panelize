@@ -1001,6 +1001,110 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
   return true;
 }
 
+function bindPanelSelectorDrag(selectorEl, panelId) {
+  if (!selectorEl || selectorEl.dataset.dragBound === 'true') {
+    return;
+  }
+  selectorEl.dataset.dragBound = 'true';
+
+  let dragState = null;
+
+  const getChips = () => Array.from(document.querySelectorAll('#panel-selectors .panel-selector'));
+
+  selectorEl.addEventListener('pointerdown', (event) => {
+    if (
+      event.button !== 0 ||
+      !supportsMoveBefore() ||
+      maximizedPanelId ||
+      panels.length <= 1 ||
+      event.target.closest('.remove-panel')
+    ) {
+      return;
+    }
+    const chips = getChips();
+    const fromIndex = chips.findIndex((el) => el.dataset.panelId === panelId);
+    if (fromIndex === -1) {
+      return;
+    }
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      fromIndex,
+      targetIndex: fromIndex,
+      chips,
+      rects: chips.map((el) => el.getBoundingClientRect()),
+      active: false
+    };
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+  });
+
+  const handleMove = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    if (!dragState.active) {
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      if (Math.hypot(dx, dy) < 6) {
+        return;
+      }
+      dragState.active = true;
+      selectorEl.classList.add('is-dragging');
+      document.body.classList.add('panel-reordering');
+      try {
+        selectorEl.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Synthetic pointer events may not support capture.
+      }
+    }
+    const targetIndex = resolvePanelDropTargetIndex(
+      dragState.rects,
+      dragState.fromIndex,
+      event.clientX,
+      event.clientY
+    );
+    dragState.targetIndex = targetIndex;
+    dragState.chips.forEach((el, idx) => {
+      el.classList.toggle(
+        'is-selector-drop-before',
+        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex < dragState.fromIndex
+      );
+      el.classList.toggle(
+        'is-selector-drop-after',
+        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex > dragState.fromIndex
+      );
+    });
+  };
+
+  const finishDrag = (commit) => {
+    if (!dragState) {
+      return;
+    }
+    const state = dragState;
+    dragState = null;
+    window.removeEventListener('pointermove', handleMove, true);
+    window.removeEventListener('pointerup', handleUp, true);
+    window.removeEventListener('pointercancel', handleCancel, true);
+    if (!state.active) {
+      return;
+    }
+    selectorEl.classList.remove('is-dragging');
+    state.chips.forEach((el) => {
+      el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
+    });
+    document.body.classList.remove('panel-reordering');
+    if (commit && state.targetIndex !== state.fromIndex) {
+      reorderPanelByIndex(state.fromIndex, state.targetIndex);
+    }
+  };
+
+  const handleUp = () => finishDrag(true);
+  const handleCancel = () => finishDrag(false);
+}
+
 function bindPanelDragHandle(handleEl, panelId) {
   if (!handleEl || handleEl.dataset.dragBound === 'true') {
     return;
@@ -3370,6 +3474,7 @@ function updatePanelSelectors() {
     removeBtn.type = 'button';
 
     selector.append(toggleBtn, removeBtn);
+    bindPanelSelectorDrag(selector, panel.id);
 
     // Remove button handler
     removeBtn.addEventListener('click', (e) => {

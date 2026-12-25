@@ -412,7 +412,21 @@ body {
   color: var(--ink);
   flex-shrink: 0;
   box-shadow: var(--shadow-1);
-  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+  cursor: grab;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+
+.panel-selector.is-dragging {
+  cursor: grabbing;
+  opacity: 0.55;
+}
+
+.panel-selector.is-selector-drop-before {
+  box-shadow: -4px 0 0 -1px var(--accent), var(--shadow-1);
+}
+
+.panel-selector.is-selector-drop-after {
+  box-shadow: 4px 0 0 -1px var(--accent), var(--shadow-1);
 }
 
 .panel-selector:hover {
