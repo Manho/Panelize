@@ -238,6 +238,7 @@ let panelResizeController = null;
 let pendingRestoredMutedSlots = null;
 let activePanelDrag = null;
 let activeSelectorDrag = null;
+let clearPendingSelectorClickSuppression = null;
 let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
@@ -1010,20 +1011,39 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
   return true;
 }
 
-function suppressNextSelectorClick(selectorEl) {
+function suppressNextSelectorClick(selectorEl, { pointerId = null, waitForPointerUp = false } = {}) {
+  clearPendingSelectorClickSuppression?.();
+
   let cleared = false;
-  let timerId = null;
+  let releaseTimerId = null;
+  let maxTimerId = null;
+
+  const removeReleaseListeners = () => {
+    window.removeEventListener('pointerup', handlePointerRelease, true);
+    window.removeEventListener('pointercancel', handlePointerRelease, true);
+  };
+
   const cleanup = () => {
     if (cleared) {
       return;
     }
     cleared = true;
     window.removeEventListener('click', blockClick, true);
-    if (timerId !== null) {
-      clearTimeout(timerId);
-      timerId = null;
+    window.removeEventListener('pointerdown', handleNextPointerDown, true);
+    removeReleaseListeners();
+    if (releaseTimerId !== null) {
+      clearTimeout(releaseTimerId);
+      releaseTimerId = null;
+    }
+    if (maxTimerId !== null) {
+      clearTimeout(maxTimerId);
+      maxTimerId = null;
+    }
+    if (clearPendingSelectorClickSuppression === cleanup) {
+      clearPendingSelectorClickSuppression = null;
     }
   };
+
   const blockClick = (event) => {
     if (selectorEl && event.target instanceof Node && !selectorEl.contains(event.target)) {
       return;
@@ -1032,8 +1052,36 @@ function suppressNextSelectorClick(selectorEl) {
     event.stopImmediatePropagation();
     cleanup();
   };
+
+  const handleNextPointerDown = () => {
+    cleanup();
+  };
+
+  const handlePointerRelease = (event) => {
+    if (typeof pointerId === 'number' && event.pointerId !== pointerId) {
+      return;
+    }
+    removeReleaseListeners();
+    if (maxTimerId !== null) {
+      clearTimeout(maxTimerId);
+      maxTimerId = null;
+    }
+    if (releaseTimerId === null) {
+      releaseTimerId = setTimeout(cleanup, 0);
+    }
+  };
+
+  clearPendingSelectorClickSuppression = cleanup;
   window.addEventListener('click', blockClick, true);
-  timerId = setTimeout(cleanup, 0);
+  window.addEventListener('pointerdown', handleNextPointerDown, true);
+
+  if (waitForPointerUp) {
+    window.addEventListener('pointerup', handlePointerRelease, true);
+    window.addEventListener('pointercancel', handlePointerRelease, true);
+    maxTimerId = setTimeout(cleanup, 5000);
+  } else {
+    releaseTimerId = setTimeout(cleanup, 0);
+  }
 }
 
 function bindPanelSelectorDrag(selectorEl, panelId) {
@@ -1052,6 +1100,10 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
 
   const handleMove = (event) => {
     if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    if (typeof event.buttons === 'number' && (event.buttons & 1) === 0) {
+      finishDrag(false);
       return;
     }
     if (!selectorEl.isConnected) {
@@ -1097,7 +1149,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     });
   };
 
-  const finishDrag = (commit) => {
+  const finishDrag = (commit, { awaitPointerRelease = false } = {}) => {
     if (!dragState) {
       return;
     }
@@ -1131,7 +1183,10 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     });
     document.body.classList.remove('panel-reordering');
 
-    suppressNextSelectorClick(selectorEl);
+    suppressNextSelectorClick(selectorEl, {
+      pointerId: state.pointerId,
+      waitForPointerUp: awaitPointerRelease
+    });
 
     if (commit && selectorEl.isConnected && state.targetPanelId && state.targetPanelId !== panelId) {
       const fromIndex = panels.findIndex((p) => p.id === panelId);
@@ -1167,7 +1222,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
   };
 
   const handleBlur = () => {
-    finishDrag(false);
+    finishDrag(false, { awaitPointerRelease: true });
   };
 
   const handleKeyDown = (event) => {
@@ -1176,12 +1231,13 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     }
     event.preventDefault();
     event.stopPropagation();
-    finishDrag(false);
+    finishDrag(false, { awaitPointerRelease: true });
   };
 
   selectorEl.addEventListener('pointerdown', (event) => {
     if (
       event.button !== 0 ||
+      event.ctrlKey ||
       !canReorderPanels() ||
       activePanelDrag ||
       activeSelectorDrag ||
@@ -1209,7 +1265,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
       panelId,
       selectorEl,
       state: dragState,
-      cancel: () => finishDrag(false)
+      cancel: () => finishDrag(false, { awaitPointerRelease: true })
     };
     window.addEventListener('pointermove', handleMove, true);
     window.addEventListener('pointerup', handleUp, true);

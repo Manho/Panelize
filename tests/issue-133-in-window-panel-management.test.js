@@ -951,13 +951,26 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       );
     }
 
-    function dispatchPointer(target, type, { pointerId = 1, button = 0, clientX = 0, clientY = 0 } = {}) {
+    function dispatchPointer(
+      target,
+      type,
+      {
+        pointerId = 1,
+        button = 0,
+        buttons = type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
+        ctrlKey = false,
+        clientX = 0,
+        clientY = 0,
+      } = {}
+    ) {
       target.dispatchEvent(
         new PointerEvent(type, {
           bubbles: true,
           cancelable: true,
           pointerId,
           button,
+          buttons,
+          ctrlKey,
           clientX,
           clientY,
         })
@@ -1249,6 +1262,119 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       dispatchPointer(window, 'pointermove', { pointerId: 23, clientX: 166, clientY: 22 });
       expect(document.body.classList.contains('panel-reordering')).toBe(false);
       dispatchPointer(window, 'pointerup', { pointerId: 23, clientX: 166, clientY: 22 });
+    });
+
+    it('prevents phantom drags on Ctrl+click and on missed pointerup when pointermove reports buttons=0 (Opus R1 P1)', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini']);
+      const chips = mockChipRects();
+      const chip0Toggle = chips[0].querySelector('.panel-selector-toggle');
+      const chip2Toggle = chips[2].querySelector('.panel-selector-toggle');
+
+      // 1) macOS Ctrl+click (button 0 + ctrlKey: true) must never initiate drag state
+      dispatchPointer(chip0Toggle, 'pointerdown', {
+        pointerId: 30,
+        ctrlKey: true,
+        clientX: 60,
+        clientY: 22,
+      });
+      dispatchPointer(window, 'pointermove', {
+        pointerId: 30,
+        buttons: 1,
+        clientX: 272,
+        clientY: 22,
+      });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 30, clientX: 272, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 2) pointerdown -> missed pointerup -> subsequent pointermove with buttons: 0 (> 6px away)
+      //    must cancel immediately without entering panel-reordering or committing on next click
+      dispatchPointer(chip0Toggle, 'pointerdown', {
+        pointerId: 31,
+        buttons: 1,
+        clientX: 60,
+        clientY: 22,
+      });
+      dispatchPointer(window, 'pointermove', {
+        pointerId: 31,
+        buttons: 0,
+        clientX: 272,
+        clientY: 22,
+      });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+
+      // Next plain click on chip 2 must toggle mute normally and NOT commit a phantom reorder
+      dispatchPointer(chip2Toggle, 'pointerdown', { pointerId: 31, buttons: 1, clientX: 272, clientY: 22 });
+      dispatchPointer(window, 'pointerup', { pointerId: 31, buttons: 0, clientX: 272, clientY: 22 });
+      chip2Toggle.click();
+
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude', 'gemini']);
+      expect(handleByProvider.gemini.panelEl.classList.contains('is-muted')).toBe(true);
+    });
+
+    it('suppresses click-to-mute when Escape or window.blur cancels mid-drag and pointerup arrives later on the same chip, while keeping the next normal click working (Opus R1 P2)', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const chips = mockChipRects();
+      const chip0Toggle = chips[0].querySelector('.panel-selector-toggle');
+
+      // 1) Drag >= 6px within chip 0 -> press Escape -> wait past setTimeout(0) -> release pointerup + click
+      dispatchPointer(chip0Toggle, 'pointerdown', { pointerId: 40, buttons: 1, clientX: 50, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 40, buttons: 1, clientX: 60, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+
+      const escEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(escEvent);
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+
+      // Wait past setTimeout(0) before user lifts the mouse button
+      await new Promise((resolveTimer) => setTimeout(resolveTimer, 20));
+
+      dispatchPointer(window, 'pointerup', { pointerId: 40, buttons: 0, clientX: 60, clientY: 22 });
+      chip0Toggle.click();
+
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(false);
+
+      // 2) Subsequent normal < 6px click on the same chip MUST toggle mute cleanly
+      dispatchPointer(chip0Toggle, 'pointerdown', { pointerId: 41, buttons: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 41, buttons: 1, clientX: 62, clientY: 22 });
+      dispatchPointer(window, 'pointerup', { pointerId: 41, buttons: 0, clientX: 62, clientY: 22 });
+      chip0Toggle.click();
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(true);
+
+      // 3) window.blur mid-drag followed by delayed pointerup + click also suppresses mute,
+      //    and a fresh pointerdown after releasing outside the window clears any stale suppressor
+      const refreshedChip0Toggle = mockChipRects()[0].querySelector('.panel-selector-toggle');
+      dispatchPointer(refreshedChip0Toggle, 'pointerdown', { pointerId: 42, buttons: 1, clientX: 50, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 42, buttons: 1, clientX: 60, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      window.dispatchEvent(new Event('blur'));
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+
+      await new Promise((resolveTimer) => setTimeout(resolveTimer, 20));
+      dispatchPointer(window, 'pointerup', { pointerId: 42, buttons: 0, clientX: 60, clientY: 22 });
+      refreshedChip0Toggle.click();
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(true);
+
+      // Simulate blur where pointerup never arrives in window -> next normal pointerdown/up/click unmutes cleanly
+      dispatchPointer(refreshedChip0Toggle, 'pointerdown', { pointerId: 43, buttons: 1, clientX: 50, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 43, buttons: 1, clientX: 60, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      window.dispatchEvent(new Event('blur'));
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+
+      dispatchPointer(refreshedChip0Toggle, 'pointerdown', { pointerId: 44, buttons: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointerup', { pointerId: 44, buttons: 0, clientX: 60, clientY: 22 });
+      refreshedChip0Toggle.click();
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(false);
     });
   });
 });
