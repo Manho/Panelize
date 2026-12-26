@@ -30,6 +30,10 @@ const CHATGPT_CHAT_URL = 'https://chatgpt.com/c/e2e-live-chat-186';
 const CLAUDE_CHAT_URL = 'https://claude.ai/chat/0f1e2d3c-4b5a-4c6d-8e7f-a0b1c2d3e4f5';
 const GEMINI_CHAT_URL = 'https://gemini.google.com/app/e2e0186muted';
 
+// Mirrors LOAD_GRACE_PERIOD in multi-panel.js: panels keep focus protection
+// for this long after their iframe fires `load`.
+const LOAD_GRACE_PERIOD_MS = 3000;
+
 const SCREENSHOT_DIR = process.env.PANELIZE_ITEM_186_SCREENSHOT_DIR || '';
 
 function renderProviderPage(providerId) {
@@ -154,8 +158,20 @@ test.describe('Issue #186 copy chat links E2E', () => {
     expect(await providerFrame('chatgpt').evaluate(() => [window.__panelizeNoReload, location.href]))
       .toEqual([true, CHATGPT_CHAT_URL]);
 
+    // Wait for every panel iframe to finish loading and for multi-panel.js's
+    // load focus-protection grace period to expire; otherwise clicking into the
+    // provider iframe blurs #unified-input and a requestAnimationFrame callback
+    // pulls focus right back before document.hasFocus() is checked.
+    await expect(page.locator('#panel-grid .panel-loading:not(.hidden)')).toHaveCount(0);
+    await page.waitForTimeout(LOAD_GRACE_PERIOD_MS + 500);
+
     // Single panel copy gets the live chat URL, even with focus inside the provider page.
+    await page.bringToFront();
     await providerFrame('chatgpt').locator('main').click();
+    await expect.poll(() => providerFrame('chatgpt').evaluate(() => document.hasFocus())).toBe(true);
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
     expect(await providerFrame('chatgpt').evaluate(() => document.hasFocus())).toBe(true);
     await panel(0).locator('.copy-panel-link-btn').click();
     await expect.poll(readClipboard).toBe(CHATGPT_CHAT_URL);
