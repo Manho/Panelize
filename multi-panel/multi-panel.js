@@ -237,6 +237,8 @@ let preMaximizeScrollLeft = 0;
 let panelResizeController = null;
 let pendingRestoredMutedSlots = null;
 let activePanelDrag = null;
+let activeSelectorDrag = null;
+let clearPendingSelectorClickSuppression = null;
 let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
@@ -890,25 +892,33 @@ function syncPanelMaximizeButton(panelEl, isMaximized) {
   btn.innerHTML = isMaximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG;
 }
 
+function canReorderPanels() {
+  return supportsMoveBefore() && panels.length > 1 && !maximizedPanelId;
+}
+
 function syncDragHandlesVisibility() {
-  const canDrag = supportsMoveBefore() && panels.length > 1 && !maximizedPanelId;
+  const canDrag = canReorderPanels();
   document.querySelectorAll('#panel-grid .panel-drag-handle').forEach((handle) => {
     handle.hidden = !canDrag;
     handle.disabled = !canDrag;
   });
+  const selectorsContainer = document.getElementById('panel-selectors');
+  selectorsContainer?.classList.toggle('is-reorderable', canDrag);
 }
 
 function cancelActivePanelDrag() {
-  if (!activePanelDrag) {
-    return;
+  if (activePanelDrag) {
+    const { draggedEl, panelElements } = activePanelDrag;
+    draggedEl?.classList.remove('is-dragging');
+    panelElements?.forEach((el) => {
+      el.classList.remove('is-drag-over-before', 'is-drag-over-after');
+    });
+    activePanelDrag = null;
   }
-  const { draggedEl, panelElements } = activePanelDrag;
-  draggedEl?.classList.remove('is-dragging');
-  panelElements?.forEach((el) => {
-    el.classList.remove('is-drag-over-before', 'is-drag-over-after');
-  });
+  if (activeSelectorDrag) {
+    activeSelectorDrag.cancel();
+  }
   document.body.classList.remove('panel-reordering');
-  activePanelDrag = null;
 }
 
 function maximizePanel(panelId) {
@@ -1001,6 +1011,271 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
   return true;
 }
 
+function suppressNextSelectorClick(selectorEl, { pointerId = null, waitForPointerUp = false } = {}) {
+  clearPendingSelectorClickSuppression?.();
+
+  let cleared = false;
+  let releaseTimerId = null;
+  let maxTimerId = null;
+
+  const removeReleaseListeners = () => {
+    window.removeEventListener('pointerup', handlePointerRelease, true);
+    window.removeEventListener('pointercancel', handlePointerRelease, true);
+  };
+
+  const cleanup = () => {
+    if (cleared) {
+      return;
+    }
+    cleared = true;
+    window.removeEventListener('click', blockClick, true);
+    window.removeEventListener('pointerdown', handleNextPointerDown, true);
+    removeReleaseListeners();
+    if (releaseTimerId !== null) {
+      clearTimeout(releaseTimerId);
+      releaseTimerId = null;
+    }
+    if (maxTimerId !== null) {
+      clearTimeout(maxTimerId);
+      maxTimerId = null;
+    }
+    if (clearPendingSelectorClickSuppression === cleanup) {
+      clearPendingSelectorClickSuppression = null;
+    }
+  };
+
+  const blockClick = (event) => {
+    if (selectorEl && event.target instanceof Node && !selectorEl.contains(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cleanup();
+  };
+
+  const handleNextPointerDown = () => {
+    cleanup();
+  };
+
+  const handlePointerRelease = (event) => {
+    if (typeof pointerId === 'number' && event.pointerId !== pointerId) {
+      return;
+    }
+    removeReleaseListeners();
+    if (maxTimerId !== null) {
+      clearTimeout(maxTimerId);
+      maxTimerId = null;
+    }
+    if (releaseTimerId === null) {
+      releaseTimerId = setTimeout(cleanup, 0);
+    }
+  };
+
+  clearPendingSelectorClickSuppression = cleanup;
+  window.addEventListener('click', blockClick, true);
+  window.addEventListener('pointerdown', handleNextPointerDown, true);
+
+  if (waitForPointerUp) {
+    window.addEventListener('pointerup', handlePointerRelease, true);
+    window.addEventListener('pointercancel', handlePointerRelease, true);
+    maxTimerId = setTimeout(cleanup, 5000);
+  } else {
+    releaseTimerId = setTimeout(cleanup, 0);
+  }
+}
+
+function bindPanelSelectorDrag(selectorEl, panelId) {
+  if (!selectorEl || selectorEl.dataset.dragBound === 'true') {
+    return;
+  }
+  selectorEl.dataset.dragBound = 'true';
+
+  selectorEl.addEventListener('dragstart', (event) => {
+    event.preventDefault();
+  });
+
+  let dragState = null;
+
+  const getChips = () => Array.from(document.querySelectorAll('#panel-selectors .panel-selector'));
+
+  const handleMove = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    if (typeof event.buttons === 'number' && (event.buttons & 1) === 0) {
+      finishDrag(false);
+      return;
+    }
+    if (!selectorEl.isConnected) {
+      finishDrag(false);
+      return;
+    }
+    if (!dragState.active) {
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      if (Math.hypot(dx, dy) < 6) {
+        return;
+      }
+      dragState.active = true;
+      selectorEl.classList.add('is-dragging');
+      document.body.classList.add('panel-reordering');
+      try {
+        selectorEl.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Synthetic pointer events may not support capture.
+      }
+    }
+    const targetChipIndex = resolvePanelDropTargetIndex(
+      dragState.rects,
+      dragState.fromChipIndex,
+      event.clientX,
+      event.clientY
+    );
+    dragState.targetChipIndex = targetChipIndex;
+    dragState.targetPanelId = dragState.chips[targetChipIndex]?.dataset.panelId || null;
+    dragState.chips.forEach((el, idx) => {
+      el.classList.toggle(
+        'is-selector-drop-before',
+        targetChipIndex !== dragState.fromChipIndex &&
+          idx === targetChipIndex &&
+          targetChipIndex < dragState.fromChipIndex
+      );
+      el.classList.toggle(
+        'is-selector-drop-after',
+        targetChipIndex !== dragState.fromChipIndex &&
+          idx === targetChipIndex &&
+          targetChipIndex > dragState.fromChipIndex
+      );
+    });
+  };
+
+  const finishDrag = (commit, { awaitPointerRelease = false } = {}) => {
+    if (!dragState) {
+      return;
+    }
+    const state = dragState;
+    dragState = null;
+    if (activeSelectorDrag?.state === state) {
+      activeSelectorDrag = null;
+    }
+    window.removeEventListener('pointermove', handleMove, true);
+    window.removeEventListener('pointerup', handleUp, true);
+    window.removeEventListener('pointercancel', handleCancel, true);
+    window.removeEventListener('blur', handleBlur);
+    window.removeEventListener('keydown', handleKeyDown, true);
+    selectorEl.removeEventListener('lostpointercapture', handleLostPointerCapture);
+
+    if (!state.active) {
+      return;
+    }
+
+    try {
+      if (selectorEl.hasPointerCapture?.(state.pointerId)) {
+        selectorEl.releasePointerCapture?.(state.pointerId);
+      }
+    } catch {
+      // Synthetic pointer events may not support capture release.
+    }
+
+    selectorEl.classList.remove('is-dragging');
+    state.chips.forEach((el) => {
+      el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
+    });
+    document.body.classList.remove('panel-reordering');
+
+    suppressNextSelectorClick(selectorEl, {
+      pointerId: state.pointerId,
+      waitForPointerUp: awaitPointerRelease
+    });
+
+    if (commit && selectorEl.isConnected && state.targetPanelId && state.targetPanelId !== panelId) {
+      const fromIndex = panels.findIndex((p) => p.id === panelId);
+      const toIndex = panels.findIndex((p) => p.id === state.targetPanelId);
+      if (fromIndex !== -1 && toIndex !== -1 && fromIndex !== toIndex) {
+        reorderPanelByIndex(fromIndex, toIndex);
+      }
+    }
+  };
+
+  const handleUp = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    finishDrag(true);
+  };
+
+  const handleCancel = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    finishDrag(false);
+  };
+
+  const handleLostPointerCapture = (event) => {
+    if (!dragState) {
+      return;
+    }
+    if (typeof event?.pointerId === 'number' && event.pointerId !== dragState.pointerId) {
+      return;
+    }
+    finishDrag(false);
+  };
+
+  const handleBlur = () => {
+    finishDrag(false, { awaitPointerRelease: true });
+  };
+
+  const handleKeyDown = (event) => {
+    if (!dragState || !dragState.active || event.key !== 'Escape') {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    finishDrag(false, { awaitPointerRelease: true });
+  };
+
+  selectorEl.addEventListener('pointerdown', (event) => {
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      !canReorderPanels() ||
+      activePanelDrag ||
+      activeSelectorDrag ||
+      event.target.closest('.remove-panel')
+    ) {
+      return;
+    }
+    const chips = getChips();
+    const fromChipIndex = chips.findIndex((el) => el.dataset.panelId === panelId);
+    if (fromChipIndex === -1 || !panels.some((p) => p.id === panelId)) {
+      return;
+    }
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      fromChipIndex,
+      targetChipIndex: fromChipIndex,
+      targetPanelId: panelId,
+      chips,
+      rects: chips.map((el) => el.getBoundingClientRect()),
+      active: false
+    };
+    activeSelectorDrag = {
+      panelId,
+      selectorEl,
+      state: dragState,
+      cancel: () => finishDrag(false, { awaitPointerRelease: true })
+    };
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('keydown', handleKeyDown, true);
+    selectorEl.addEventListener('lostpointercapture', handleLostPointerCapture);
+  });
+}
+
 function bindPanelDragHandle(handleEl, panelId) {
   if (!handleEl || handleEl.dataset.dragBound === 'true') {
     return;
@@ -1022,7 +1297,7 @@ function bindPanelDragHandle(handleEl, panelId) {
   };
 
   handleEl.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !supportsMoveBefore() || maximizedPanelId || panels.length <= 1) {
+    if (event.button !== 0 || !canReorderPanels() || activePanelDrag || activeSelectorDrag) {
       return;
     }
     const panelGrid = document.getElementById('panel-grid');
@@ -1845,7 +2120,7 @@ function applyExternalMultiPanelSlotsOrder(rawSlots) {
   }
   lastWrittenSlotsSignature = signature;
 
-  if (panels.length <= 1 || !supportsMoveBefore() || maximizedPanelId || activePanelDrag) {
+  if (panels.length <= 1 || !supportsMoveBefore() || maximizedPanelId || activePanelDrag || activeSelectorDrag) {
     hasExternalOrderChange = true;
     return false;
   }
@@ -3324,7 +3599,11 @@ async function switchPanelProvider(panelId, newProviderId) {
 
 function updatePanelSelectors() {
   const selectorsContainer = document.getElementById('panel-selectors');
+  if (activeSelectorDrag) {
+    activeSelectorDrag.cancel();
+  }
   selectorsContainer.replaceChildren();
+  selectorsContainer.classList.toggle('is-reorderable', canReorderPanels());
 
   panels.forEach(panel => {
     const provider = getProviderById(panel.providerId);
@@ -3347,6 +3626,8 @@ function updatePanelSelectors() {
     toggleBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
 
     const icon = createProviderIconImage(provider, 'provider-icon');
+    icon.draggable = false;
+    icon.setAttribute('draggable', 'false');
     const nameSpan = document.createElement('span');
     nameSpan.className = 'panel-selector-name';
     nameSpan.textContent = provider.name;
@@ -3370,6 +3651,7 @@ function updatePanelSelectors() {
     removeBtn.type = 'button';
 
     selector.append(toggleBtn, removeBtn);
+    bindPanelSelectorDrag(selector, panel.id);
 
     // Remove button handler
     removeBtn.addEventListener('click', (e) => {
