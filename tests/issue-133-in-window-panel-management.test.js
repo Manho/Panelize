@@ -897,4 +897,358 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       }
     }
   });
+
+  describe('PR #163 toolbar provider chip drag-to-reorder', () => {
+    let origMoveBefore;
+    let moveBeforeSpy;
+
+    beforeEach(() => {
+      origMoveBefore = Element.prototype.moveBefore;
+      moveBeforeSpy = vi.fn(function mockMoveBefore(node, refNode) {
+        this.insertBefore(node, refNode);
+      });
+      Element.prototype.moveBefore = moveBeforeSpy;
+    });
+
+    afterEach(() => {
+      if (origMoveBefore !== undefined) {
+        Element.prototype.moveBefore = origMoveBefore;
+      } else {
+        delete Element.prototype.moveBefore;
+      }
+    });
+
+    function mockChipRects() {
+      const chips = Array.from(document.querySelectorAll('#panel-selectors .panel-selector'));
+      chips.forEach((chip, idx) => {
+        const left = 10 + idx * 106;
+        chip.getBoundingClientRect = () => ({
+          left,
+          top: 8,
+          right: left + 100,
+          bottom: 36,
+          width: 100,
+          height: 28,
+          x: left,
+          y: 8,
+          toJSON() {
+            return {};
+          },
+        });
+      });
+      return chips;
+    }
+
+    function getGridProviderOrder() {
+      return Array.from(document.querySelectorAll('#panel-grid > .panel-item')).map(
+        (el) => el.querySelector('.panel-header-left img')?.dataset.providerId
+      );
+    }
+
+    function getChipProviderOrder() {
+      return Array.from(document.querySelectorAll('#panel-selectors .panel-selector')).map(
+        (el) => el.querySelector('.provider-icon')?.dataset.providerId
+      );
+    }
+
+    function dispatchPointer(target, type, { pointerId = 1, button = 0, clientX = 0, clientY = 0 } = {}) {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId,
+          button,
+          clientX,
+          clientY,
+        })
+      );
+    }
+
+    it('disables native img dragging on chip icons, prevents dragstart, reorders via moveBefore, and persists multiPanelSlots + multiPanelMutedSlots', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini']);
+
+      // Mute ChatGPT (slot 0) before dragging it by its icon to the last slot (index 2)
+      handleByProvider.chatgpt.panelEl.querySelector('.mute-panel-btn').click();
+      expect(sessionStore[MULTI_PANEL_MUTED_SLOTS_KEY]).toEqual([
+        { index: 0, providerId: 'chatgpt' },
+      ]);
+
+      const selectorsContainer = document.getElementById('panel-selectors');
+      expect(selectorsContainer.classList.contains('is-reorderable')).toBe(true);
+
+      const chips = mockChipRects();
+      const chatgptIcon = chips[0].querySelector('.provider-icon');
+      expect(chatgptIcon.draggable).toBe(false);
+      expect(chatgptIcon.getAttribute('draggable')).toBe('false');
+
+      // Native dragstart on the icon must be prevented so browsers never fire pointercancel
+      const dragStartEvent = new Event('dragstart', { bubbles: true, cancelable: true });
+      chatgptIcon.dispatchEvent(dragStartEvent);
+      expect(dragStartEvent.defaultPrevented).toBe(true);
+
+      // Drag chip 0 by its icon >= 6px to chip 2 (last slot)
+      dispatchPointer(chatgptIcon, 'pointerdown', { pointerId: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 1, clientX: 272, clientY: 22 });
+
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      expect(chips[0].classList.contains('is-dragging')).toBe(true);
+      expect(chips[2].classList.contains('is-selector-drop-after')).toBe(true);
+
+      dispatchPointer(window, 'pointerup', { pointerId: 1, clientX: 272, clientY: 22 });
+
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(moveBeforeSpy).toHaveBeenCalledTimes(1);
+      expect(getGridProviderOrder()).toEqual(['claude', 'gemini', 'chatgpt']);
+      expect(getChipProviderOrder()).toEqual(['claude', 'gemini', 'chatgpt']);
+
+      // Iframes stay connected (zero reload) and muted slot index follows moved panel
+      expect(handleByProvider.chatgpt.iframe.isConnected).toBe(true);
+      expect(handleByProvider.claude.iframe.isConnected).toBe(true);
+      expect(handleByProvider.gemini.iframe.isConnected).toBe(true);
+      await vi.waitFor(() => {
+        expect(syncStore.multiPanelSlots).toEqual([
+          { providerId: 'claude' },
+          { providerId: 'gemini' },
+          { providerId: 'chatgpt' },
+        ]);
+      });
+      expect(sessionStore[MULTI_PANEL_MUTED_SLOTS_KEY]).toEqual([
+        { index: 2, providerId: 'chatgpt' },
+      ]);
+    });
+
+    it('reorders cleanly when dragging by chip label/name to first slot (index 0) and last slot (index N-1)', async () => {
+      await bootMultiPanel(['chatgpt', 'claude', 'gemini']);
+
+      // Drag last chip (gemini, index 2) by its name span to first slot (index 0)
+      let chips = mockChipRects();
+      const geminiName = chips[2].querySelector('.panel-selector-name');
+      dispatchPointer(geminiName, 'pointerdown', { pointerId: 2, clientX: 272, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 2, clientX: 60, clientY: 22 });
+      expect(chips[0].classList.contains('is-selector-drop-before')).toBe(true);
+      expect(chips[0].classList.contains('is-selector-drop-after')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 2, clientX: 60, clientY: 22 });
+
+      expect(getGridProviderOrder()).toEqual(['gemini', 'chatgpt', 'claude']);
+      expect(getChipProviderOrder()).toEqual(['gemini', 'chatgpt', 'claude']);
+
+      // Now drag first chip (gemini, index 0) by its name span to last slot (index 2)
+      chips = mockChipRects();
+      const movedGeminiName = chips[0].querySelector('.panel-selector-name');
+      dispatchPointer(movedGeminiName, 'pointerdown', { pointerId: 3, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 3, clientX: 272, clientY: 22 });
+      expect(chips[2].classList.contains('is-selector-drop-after')).toBe(true);
+      expect(chips[2].classList.contains('is-selector-drop-before')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 3, clientX: 272, clientY: 22 });
+
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude', 'gemini']);
+      expect(getChipProviderOrder()).toEqual(['chatgpt', 'claude', 'gemini']);
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+    });
+
+    it('preserves normal click (< 6px movement) to toggle mute cleanly', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const chips = mockChipRects();
+      const toggleBtn = chips[0].querySelector('.panel-selector-toggle');
+
+      // Micro-jitter (< 6px) must NOT enter drag mode or suppress the click
+      dispatchPointer(toggleBtn, 'pointerdown', { pointerId: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 1, clientX: 63, clientY: 24 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 1, clientX: 63, clientY: 24 });
+      toggleBtn.click();
+
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(true);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+    });
+
+    it('aborted drag (>= 6px out and back onto same chip) neither reorders nor toggles mute even when setPointerCapture fails', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const chips = mockChipRects();
+      const chip0 = chips[0];
+      const toggleBtn = chip0.querySelector('.panel-selector-toggle');
+
+      // Force setPointerCapture to fail so browser click would normally land on toggleBtn
+      chip0.setPointerCapture = vi.fn(() => {
+        throw new Error('capture unavailable');
+      });
+
+      dispatchPointer(toggleBtn, 'pointerdown', { pointerId: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 1, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      // Drag back onto original chip 0 and release
+      dispatchPointer(window, 'pointermove', { pointerId: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointerup', { pointerId: 1, clientX: 60, clientY: 22 });
+
+      // Simulate synthetic click emitted immediately after pointerup on toggleBtn
+      toggleBtn.click();
+
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude']);
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(false);
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+
+      // Wait for fallback cleanup timer -> a subsequent real click MUST toggle mute normally
+      await new Promise((resolveTimer) => setTimeout(resolveTimer, 5));
+      toggleBtn.click();
+      expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(true);
+    });
+
+    it('cleans up body.panel-reordering and performs zero reorder on Escape, lostpointercapture, window.blur, cancelActivePanelDrag (maximize/remove), mismatched pointerId, and guards external sync order', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude', 'gemini']);
+
+      const startDragChip0ToChip2 = (pointerId) => {
+        const chips = mockChipRects();
+        const toggleBtn = chips[0].querySelector('.panel-selector-toggle');
+        dispatchPointer(toggleBtn, 'pointerdown', { pointerId, clientX: 60, clientY: 22 });
+        dispatchPointer(window, 'pointermove', { pointerId, clientX: 272, clientY: 22 });
+        expect(document.body.classList.contains('panel-reordering')).toBe(true);
+        expect(chips[0].classList.contains('is-dragging')).toBe(true);
+        expect(chips[2].classList.contains('is-selector-drop-after')).toBe(true);
+        return chips;
+      };
+
+      // 1) Mismatched pointerId on pointerup/pointercancel must NOT commit or cancel active drag
+      let chips = startDragChip0ToChip2(10);
+      dispatchPointer(window, 'pointerup', { pointerId: 99, clientX: 272, clientY: 22 });
+      dispatchPointer(window, 'pointercancel', { pointerId: 99, clientX: 272, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // External sync order change mid-drag must be deferred (must not rip DOM out under drag)
+      const externalSlots = [
+        { providerId: 'gemini' },
+        { providerId: 'chatgpt' },
+        { providerId: 'claude' },
+      ];
+      storageChangeListeners.forEach((fn) =>
+        fn({ multiPanelSlots: { newValue: structuredClone(externalSlots) } }, 'sync')
+      );
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude', 'gemini']);
+      expect(chips[0].isConnected).toBe(true);
+
+      // 2) Escape cancels without reordering and prevents default/propagation
+      const escEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(escEvent);
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      expect(chips[2].classList.contains('is-selector-drop-after')).toBe(false);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 3) lostpointercapture cancels cleanly
+      chips = startDragChip0ToChip2(11);
+      chips[0].dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 11, bubbles: true }));
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 4) window.blur cancels cleanly
+      chips = startDragChip0ToChip2(12);
+      window.dispatchEvent(new Event('blur'));
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 5) cancelActivePanelDrag via maximizePanel mid-drag cancels cleanly
+      chips = startDragChip0ToChip2(13);
+      handleByProvider.claude.panelEl.querySelector('.maximize-panel-btn').click();
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 13, clientX: 272, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      // Restore maximize before testing removePanel
+      handleByProvider.claude.panelEl.querySelector('.maximize-panel-btn').click();
+
+      // 6) cancelActivePanelDrag via removePanel mid-drag cancels cleanly
+      chips = startDragChip0ToChip2(14);
+      document
+        .querySelector(`.panel-selector[data-panel-id="${handleByProvider.gemini.panelId}"] .remove-panel`)
+        .click();
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 14, clientX: 272, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude']);
+
+      // 7) Detaching the dragged chip before pointerup aborts commit cleanly via isConnected guard
+      const remainingChips = mockChipRects();
+      const chip0Toggle = remainingChips[0].querySelector('.panel-selector-toggle');
+      dispatchPointer(chip0Toggle, 'pointerdown', { pointerId: 15, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 15, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(true);
+      remainingChips[0].remove();
+      dispatchPointer(window, 'pointerup', { pointerId: 15, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+      expect(getGridProviderOrder()).toEqual(['chatgpt', 'claude']);
+    });
+
+    it('guards non-reorderable states: clicking .remove-panel, single panel, maximized state, and missing moveBefore', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'claude']);
+      const selectorsContainer = document.getElementById('panel-selectors');
+      expect(selectorsContainer.classList.contains('is-reorderable')).toBe(true);
+
+      // 1) Pointerdown on .remove-panel must NOT start drag
+      let chips = mockChipRects();
+      const removeBtn = chips[0].querySelector('.remove-panel');
+      dispatchPointer(removeBtn, 'pointerdown', { pointerId: 20, clientX: 98, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 20, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      expect(chips[0].classList.contains('is-dragging')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 20, clientX: 166, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 2) Maximized state clears .is-reorderable and blocks drag
+      handleByProvider.chatgpt.panelEl.querySelector('.maximize-panel-btn').click();
+      expect(selectorsContainer.classList.contains('is-reorderable')).toBe(false);
+      chips = mockChipRects();
+      dispatchPointer(chips[0].querySelector('.panel-selector-toggle'), 'pointerdown', {
+        pointerId: 21,
+        clientX: 60,
+        clientY: 22,
+      });
+      dispatchPointer(window, 'pointermove', { pointerId: 21, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 21, clientX: 166, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // Restore maximize -> .is-reorderable returns
+      handleByProvider.chatgpt.panelEl.querySelector('.maximize-panel-btn').click();
+      expect(selectorsContainer.classList.contains('is-reorderable')).toBe(true);
+
+      // 3) Single panel clears .is-reorderable and blocks drag
+      await bootMultiPanel(['chatgpt']);
+      const singleSelectors = document.getElementById('panel-selectors');
+      expect(singleSelectors.classList.contains('is-reorderable')).toBe(false);
+      chips = mockChipRects();
+      dispatchPointer(chips[0].querySelector('.panel-selector-toggle'), 'pointerdown', {
+        pointerId: 22,
+        clientX: 60,
+        clientY: 22,
+      });
+      dispatchPointer(window, 'pointermove', { pointerId: 22, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 22, clientX: 166, clientY: 22 });
+      expect(moveBeforeSpy).not.toHaveBeenCalled();
+
+      // 4) Missing Element.prototype.moveBefore clears .is-reorderable and blocks drag
+      delete Element.prototype.moveBefore;
+      await bootMultiPanel(['chatgpt', 'claude']);
+      const noMoveBeforeSelectors = document.getElementById('panel-selectors');
+      expect(noMoveBeforeSelectors.classList.contains('is-reorderable')).toBe(false);
+      chips = mockChipRects();
+      dispatchPointer(chips[0].querySelector('.panel-selector-toggle'), 'pointerdown', {
+        pointerId: 23,
+        clientX: 60,
+        clientY: 22,
+      });
+      dispatchPointer(window, 'pointermove', { pointerId: 23, clientX: 166, clientY: 22 });
+      expect(document.body.classList.contains('panel-reordering')).toBe(false);
+      dispatchPointer(window, 'pointerup', { pointerId: 23, clientX: 166, clientY: 22 });
+    });
+  });
 });

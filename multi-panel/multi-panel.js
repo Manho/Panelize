@@ -237,6 +237,7 @@ let preMaximizeScrollLeft = 0;
 let panelResizeController = null;
 let pendingRestoredMutedSlots = null;
 let activePanelDrag = null;
+let activeSelectorDrag = null;
 let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
@@ -890,25 +891,33 @@ function syncPanelMaximizeButton(panelEl, isMaximized) {
   btn.innerHTML = isMaximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG;
 }
 
+function canReorderPanels() {
+  return supportsMoveBefore() && panels.length > 1 && !maximizedPanelId;
+}
+
 function syncDragHandlesVisibility() {
-  const canDrag = supportsMoveBefore() && panels.length > 1 && !maximizedPanelId;
+  const canDrag = canReorderPanels();
   document.querySelectorAll('#panel-grid .panel-drag-handle').forEach((handle) => {
     handle.hidden = !canDrag;
     handle.disabled = !canDrag;
   });
+  const selectorsContainer = document.getElementById('panel-selectors');
+  selectorsContainer?.classList.toggle('is-reorderable', canDrag);
 }
 
 function cancelActivePanelDrag() {
-  if (!activePanelDrag) {
-    return;
+  if (activePanelDrag) {
+    const { draggedEl, panelElements } = activePanelDrag;
+    draggedEl?.classList.remove('is-dragging');
+    panelElements?.forEach((el) => {
+      el.classList.remove('is-drag-over-before', 'is-drag-over-after');
+    });
+    activePanelDrag = null;
   }
-  const { draggedEl, panelElements } = activePanelDrag;
-  draggedEl?.classList.remove('is-dragging');
-  panelElements?.forEach((el) => {
-    el.classList.remove('is-drag-over-before', 'is-drag-over-after');
-  });
+  if (activeSelectorDrag) {
+    activeSelectorDrag.cancel();
+  }
   document.body.classList.remove('panel-reordering');
-  activePanelDrag = null;
 }
 
 function maximizePanel(panelId) {
@@ -1001,48 +1010,52 @@ function reorderPanelByIndex(fromIndex, toIndex, { restoreFocusHandle = false } 
   return true;
 }
 
+function suppressNextSelectorClick(selectorEl) {
+  let cleared = false;
+  let timerId = null;
+  const cleanup = () => {
+    if (cleared) {
+      return;
+    }
+    cleared = true;
+    window.removeEventListener('click', blockClick, true);
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+  const blockClick = (event) => {
+    if (selectorEl && event.target instanceof Node && !selectorEl.contains(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cleanup();
+  };
+  window.addEventListener('click', blockClick, true);
+  timerId = setTimeout(cleanup, 0);
+}
+
 function bindPanelSelectorDrag(selectorEl, panelId) {
   if (!selectorEl || selectorEl.dataset.dragBound === 'true') {
     return;
   }
   selectorEl.dataset.dragBound = 'true';
 
+  selectorEl.addEventListener('dragstart', (event) => {
+    event.preventDefault();
+  });
+
   let dragState = null;
 
   const getChips = () => Array.from(document.querySelectorAll('#panel-selectors .panel-selector'));
 
-  selectorEl.addEventListener('pointerdown', (event) => {
-    if (
-      event.button !== 0 ||
-      !supportsMoveBefore() ||
-      maximizedPanelId ||
-      panels.length <= 1 ||
-      event.target.closest('.remove-panel')
-    ) {
-      return;
-    }
-    const chips = getChips();
-    const fromIndex = chips.findIndex((el) => el.dataset.panelId === panelId);
-    if (fromIndex === -1) {
-      return;
-    }
-    dragState = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      fromIndex,
-      targetIndex: fromIndex,
-      chips,
-      rects: chips.map((el) => el.getBoundingClientRect()),
-      active: false
-    };
-    window.addEventListener('pointermove', handleMove, true);
-    window.addEventListener('pointerup', handleUp, true);
-    window.addEventListener('pointercancel', handleCancel, true);
-  });
-
   const handleMove = (event) => {
     if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    if (!selectorEl.isConnected) {
+      finishDrag(false);
       return;
     }
     if (!dragState.active) {
@@ -1060,21 +1073,26 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
         // Synthetic pointer events may not support capture.
       }
     }
-    const targetIndex = resolvePanelDropTargetIndex(
+    const targetChipIndex = resolvePanelDropTargetIndex(
       dragState.rects,
-      dragState.fromIndex,
+      dragState.fromChipIndex,
       event.clientX,
       event.clientY
     );
-    dragState.targetIndex = targetIndex;
+    dragState.targetChipIndex = targetChipIndex;
+    dragState.targetPanelId = dragState.chips[targetChipIndex]?.dataset.panelId || null;
     dragState.chips.forEach((el, idx) => {
       el.classList.toggle(
         'is-selector-drop-before',
-        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex < dragState.fromIndex
+        targetChipIndex !== dragState.fromChipIndex &&
+          idx === targetChipIndex &&
+          targetChipIndex < dragState.fromChipIndex
       );
       el.classList.toggle(
         'is-selector-drop-after',
-        targetIndex !== dragState.fromIndex && idx === targetIndex && targetIndex > dragState.fromIndex
+        targetChipIndex !== dragState.fromChipIndex &&
+          idx === targetChipIndex &&
+          targetChipIndex > dragState.fromChipIndex
       );
     });
   };
@@ -1085,24 +1103,121 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     }
     const state = dragState;
     dragState = null;
+    if (activeSelectorDrag?.state === state) {
+      activeSelectorDrag = null;
+    }
     window.removeEventListener('pointermove', handleMove, true);
     window.removeEventListener('pointerup', handleUp, true);
     window.removeEventListener('pointercancel', handleCancel, true);
+    window.removeEventListener('blur', handleBlur);
+    window.removeEventListener('keydown', handleKeyDown, true);
+    selectorEl.removeEventListener('lostpointercapture', handleLostPointerCapture);
+
     if (!state.active) {
       return;
     }
+
+    try {
+      if (selectorEl.hasPointerCapture?.(state.pointerId)) {
+        selectorEl.releasePointerCapture?.(state.pointerId);
+      }
+    } catch {
+      // Synthetic pointer events may not support capture release.
+    }
+
     selectorEl.classList.remove('is-dragging');
     state.chips.forEach((el) => {
       el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
     });
     document.body.classList.remove('panel-reordering');
-    if (commit && state.targetIndex !== state.fromIndex) {
-      reorderPanelByIndex(state.fromIndex, state.targetIndex);
+
+    suppressNextSelectorClick(selectorEl);
+
+    if (commit && selectorEl.isConnected && state.targetPanelId && state.targetPanelId !== panelId) {
+      const fromIndex = panels.findIndex((p) => p.id === panelId);
+      const toIndex = panels.findIndex((p) => p.id === state.targetPanelId);
+      if (fromIndex !== -1 && toIndex !== -1 && fromIndex !== toIndex) {
+        reorderPanelByIndex(fromIndex, toIndex);
+      }
     }
   };
 
-  const handleUp = () => finishDrag(true);
-  const handleCancel = () => finishDrag(false);
+  const handleUp = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    finishDrag(true);
+  };
+
+  const handleCancel = (event) => {
+    if (!dragState || dragState.pointerId !== event.pointerId) {
+      return;
+    }
+    finishDrag(false);
+  };
+
+  const handleLostPointerCapture = (event) => {
+    if (!dragState) {
+      return;
+    }
+    if (typeof event?.pointerId === 'number' && event.pointerId !== dragState.pointerId) {
+      return;
+    }
+    finishDrag(false);
+  };
+
+  const handleBlur = () => {
+    finishDrag(false);
+  };
+
+  const handleKeyDown = (event) => {
+    if (!dragState || !dragState.active || event.key !== 'Escape') {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    finishDrag(false);
+  };
+
+  selectorEl.addEventListener('pointerdown', (event) => {
+    if (
+      event.button !== 0 ||
+      !canReorderPanels() ||
+      activePanelDrag ||
+      activeSelectorDrag ||
+      event.target.closest('.remove-panel')
+    ) {
+      return;
+    }
+    const chips = getChips();
+    const fromChipIndex = chips.findIndex((el) => el.dataset.panelId === panelId);
+    if (fromChipIndex === -1 || !panels.some((p) => p.id === panelId)) {
+      return;
+    }
+    dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      fromChipIndex,
+      targetChipIndex: fromChipIndex,
+      targetPanelId: panelId,
+      chips,
+      rects: chips.map((el) => el.getBoundingClientRect()),
+      active: false
+    };
+    activeSelectorDrag = {
+      panelId,
+      selectorEl,
+      state: dragState,
+      cancel: () => finishDrag(false)
+    };
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('keydown', handleKeyDown, true);
+    selectorEl.addEventListener('lostpointercapture', handleLostPointerCapture);
+  });
 }
 
 function bindPanelDragHandle(handleEl, panelId) {
@@ -1126,7 +1241,7 @@ function bindPanelDragHandle(handleEl, panelId) {
   };
 
   handleEl.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !supportsMoveBefore() || maximizedPanelId || panels.length <= 1) {
+    if (event.button !== 0 || !canReorderPanels() || activePanelDrag || activeSelectorDrag) {
       return;
     }
     const panelGrid = document.getElementById('panel-grid');
@@ -1949,7 +2064,7 @@ function applyExternalMultiPanelSlotsOrder(rawSlots) {
   }
   lastWrittenSlotsSignature = signature;
 
-  if (panels.length <= 1 || !supportsMoveBefore() || maximizedPanelId || activePanelDrag) {
+  if (panels.length <= 1 || !supportsMoveBefore() || maximizedPanelId || activePanelDrag || activeSelectorDrag) {
     hasExternalOrderChange = true;
     return false;
   }
@@ -3428,7 +3543,11 @@ async function switchPanelProvider(panelId, newProviderId) {
 
 function updatePanelSelectors() {
   const selectorsContainer = document.getElementById('panel-selectors');
+  if (activeSelectorDrag) {
+    activeSelectorDrag.cancel();
+  }
   selectorsContainer.replaceChildren();
+  selectorsContainer.classList.toggle('is-reorderable', canReorderPanels());
 
   panels.forEach(panel => {
     const provider = getProviderById(panel.providerId);
@@ -3451,6 +3570,8 @@ function updatePanelSelectors() {
     toggleBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
 
     const icon = createProviderIconImage(provider, 'provider-icon');
+    icon.draggable = false;
+    icon.setAttribute('draggable', 'false');
     const nameSpan = document.createElement('span');
     nameSpan.className = 'panel-selector-name';
     nameSpan.textContent = provider.name;

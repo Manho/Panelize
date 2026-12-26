@@ -388,6 +388,7 @@ body {
   display: flex;
   gap: 6px;
   align-items: center;
+  padding-inline: 4px;
   overflow-x: auto;
   overflow-y: hidden;
   flex-wrap: nowrap;
@@ -412,13 +413,23 @@ body {
   color: var(--ink);
   flex-shrink: 0;
   box-shadow: var(--shadow-1);
-  cursor: grab;
   transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
 }
 
+#panel-selectors.is-reorderable .panel-selector,
+#panel-selectors.is-reorderable .panel-selector-toggle {
+  cursor: grab;
+  user-select: none;
+}
+
 .panel-selector.is-dragging {
-  cursor: grabbing;
   opacity: 0.55;
+}
+
+body.panel-reordering #panel-selectors .panel-selector,
+body.panel-reordering #panel-selectors .panel-selector-toggle,
+body.panel-reordering #panel-selectors .remove-panel {
+  cursor: grabbing;
 }
 
 .panel-selector.is-selector-drop-before {
@@ -488,6 +499,8 @@ body {
   height: 18px;
   object-fit: contain;
   flex-shrink: 0;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .panel-selector .remove-panel {
