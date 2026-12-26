@@ -79,3 +79,6 @@ logs/security/
 .reviews/
 TRANSLATION_REVIEW_SUMMARY.md
 VERIFICATION_REPORT.md
+
+# Extension.js local session state
+.extension-js

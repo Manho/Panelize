@@ -21,11 +21,18 @@
     "test:e2e": "playwright test tests/e2e",
     "test:e2e:headed": "PANELIZE_E2E_HEADED=1 playwright test tests/e2e",
     "test:live": "playwright test --config playwright.live.config.js",
-    "test:live:login": "node tests/live/login.js"
+    "test:live:login": "node tests/live/login.js",
+    "dev": "extension dev",
+    "dev:firefox": "extension dev --browser=firefox",
+    "dev:edge": "extension dev --browser=edge",
+    "build": "extension build --browser=chrome --zip",
+    "build:firefox": "extension build --browser=firefox --zip",
+    "build:edge": "extension build --browser=edge --zip"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "@vitest/ui": "^3.2.4",
+    "extension": "^4.5.2",
     "happy-dom": "^20.14.5",
     "vitest": "^3.2.4",
     "web-ext": "^9.0.0"
