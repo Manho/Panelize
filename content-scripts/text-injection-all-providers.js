@@ -22,6 +22,8 @@
   const PANELIZE_SNAPSHOT_STATE = 'PANELIZE_SNAPSHOT_STATE';
   const MULTI_PANEL_SNAPSHOT_CONTEXT = 'multi-panel-snapshot';
   const PANELIZE_PAGE_WIDTH = 'PANELIZE_PAGE_WIDTH';
+  const PANELIZE_CONVERSATION_COLLECT = 'PANELIZE_CONVERSATION_COLLECT';
+  const PANELIZE_CONVERSATION_RESULT = 'PANELIZE_CONVERSATION_RESULT';
   // Origin of this extension's own pages, e.g. chrome-extension://<id>. Only
   // the Multi-Panel page embedding this frame may drive it.
   const EXTENSION_ORIGIN = getExtensionOrigin();
@@ -7933,6 +7935,280 @@
     return elements;
   }
 
+  // ===== Conversation export: read currently rendered Q&A turns =====
+  const SUMMARY_ROLE_ATTRS = [
+    'data-message-author-role',
+    'data-turn-role',
+    'data-message-role',
+    'data-author-role'
+  ];
+  const SUMMARY_GENERIC_ASSISTANT_SELECTOR = [
+    '.markdown',
+    '.markdown-body',
+    '.prose',
+    '[class*="markdown"]',
+    '[class*="assistant-message"]',
+    '[class*="assistantMessage"]',
+    '[class*="message-assistant"]',
+    '[class*="ai-message"]',
+    '[class*="aiMessage"]',
+    '[class*="bot-message"]',
+    '[class*="answer-content"]',
+    '[class*="answerContent"]',
+    '[class*="message-content"]',
+    '[class*="messageContent"]',
+    '[class*="assistant-chat"]',
+    '[class*="chat-content-item-assistant"]',
+    '[class*="qwen-chat-message-assistant"]',
+    '[class*="bubble--ai"]',
+    '[class*="agent-chat__bubble--ai"]',
+    '[data-testid*="assistant"]',
+    '[data-testid*="answer"]',
+    'model-response',
+    '[class*="model-response"]'
+  ].join(',');
+  const SUMMARY_GENERIC_USER_SELECTOR = [
+    '[class*="user-message"]',
+    '[class*="userMessage"]',
+    '[class*="message-user"]',
+    '[class*="human-message"]',
+    '[class*="user-turn"]',
+    '[data-testid*="user-message"]',
+    '[data-testid*="userMessage"]'
+  ].join(',');
+
+  function isSummaryElementVisible(element) {
+    if (!element || !element.isConnected) return false;
+    const style = window.getComputedStyle(element);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+      return false;
+    }
+    const rect = element.getBoundingClientRect();
+    return rect.width >= 12 && rect.height >= 6;
+  }
+
+  function isSummaryElementExcluded(element) {
+    return Boolean(element.closest(
+      'script, style, noscript, svg, canvas, nav, aside, footer, form, textarea, input, select, ' +
+      '[contenteditable="true"], [role="navigation"], [role="complementary"], [aria-hidden="true"]'
+    ));
+  }
+
+  function summaryText(element) {
+    return String(element?.innerText || element?.textContent || '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function summaryRoleFromHint(value) {
+    const hint = String(value || '').trim().toLowerCase();
+    if (!hint) return '';
+    if (/^(assistant|model|ai|bot|agent|answer)$/.test(hint)
+      || /(assistant[-_ ]?message|message[-_ ]?assistant|from[-_ ]?assistant|bot[-_ ]?message|ai[-_ ]?message|model[-_ ]?response|answer[-_]?content|assistant[-_]?turn)/.test(hint)) {
+      return 'assistant';
+    }
+    if (/^(user|human|question|prompt)$/.test(hint)
+      || /(user[-_ ]?message|message[-_ ]?user|from[-_ ]?user|user[-_ ]?turn|human[-_ ]?message|user[-_]?query|question[-_]?content|prompt[-_]?message)/.test(hint)) {
+      return 'user';
+    }
+    return '';
+  }
+
+  function summaryRoleFromElement(element) {
+    let current = element;
+    for (let depth = 0; current && current !== document.body && depth < 4; depth += 1, current = current.parentElement) {
+      for (const attr of SUMMARY_ROLE_ATTRS) {
+        const value = current.getAttribute(attr);
+        if (value) {
+          const role = summaryRoleFromHint(value);
+          if (role) return role;
+        }
+      }
+      const testId = current.getAttribute('data-testid');
+      if (testId) {
+        const role = summaryRoleFromHint(testId);
+        if (role) return role;
+      }
+      const roleAttr = current.getAttribute('role');
+      if (roleAttr && /^(assistant|user|human)$/i.test(roleAttr)) return summaryRoleFromHint(roleAttr);
+      const identity = `${current.getAttribute('aria-label') || ''} ${typeof current.className === 'string' ? current.className : ''}`;
+      const hinted = summaryRoleFromHint(identity);
+      if (hinted) return hinted;
+    }
+    return '';
+  }
+
+  function collectSummaryRoleNodes() {
+    const entries = [];
+    const seen = new Set();
+    const addEntry = (element, hint) => {
+      if (!element || seen.has(element)) return;
+      const role = summaryRoleFromHint(hint) || summaryRoleFromElement(element);
+      if (role !== 'user' && role !== 'assistant') return;
+      if (!isSummaryElementVisible(element) || isSummaryElementExcluded(element)) return;
+      const text = summaryText(element);
+      if (!text || text.length < 2) return;
+      seen.add(element);
+      entries.push({ element, role, text });
+    };
+
+    // Explicit role values cover ChatGPT and API-style transcripts.
+    for (const attr of SUMMARY_ROLE_ATTRS) {
+      for (const element of document.querySelectorAll(`[${attr}]`)) {
+        addEntry(element, element.getAttribute(attr));
+      }
+    }
+    for (const attr of ['data-role', 'data-author', 'role']) {
+      for (const element of document.querySelectorAll(`[${attr}]`)) {
+        const value = element.getAttribute(attr);
+        if (value && /^(assistant|user|human|model|ai|bot)$/i.test(value.trim())) {
+          addEntry(element, value);
+        }
+      }
+    }
+    for (const element of document.querySelectorAll('[data-testid*="message" i], [data-testid*="turn" i]')) {
+      const hint = `${element.getAttribute('data-testid') || ''}`;
+      if (summaryRoleFromHint(hint)) addEntry(element, hint);
+    }
+    // Gemini uses custom elements rather than ARIA roles.
+    for (const element of document.querySelectorAll('model-response, user-query')) {
+      addEntry(element, element.tagName.toLowerCase() === 'model-response' ? 'assistant' : 'user');
+    }
+    for (const selector of ['.model-response-text', 'user-query-content']) {
+      for (const element of document.querySelectorAll(selector)) {
+        addEntry(element, selector.startsWith('user') ? 'user' : 'assistant');
+      }
+    }
+    return entries;
+  }
+
+  function collectSummaryGenericEntries(assistantEntries, roleEntries) {
+    const entries = [];
+    let assistants = [];
+    if (assistantEntries.length === 0) {
+      const raw = Array.from(document.querySelectorAll(SUMMARY_GENERIC_ASSISTANT_SELECTOR))
+        .slice(0, 2000)
+        .filter((element) => isSummaryElementVisible(element) && !isSummaryElementExcluded(element));
+      // Keep the innermost answer blocks to avoid counting a wrapper and its markdown twice.
+      assistants = raw.filter((element) => !raw.some((other) => other !== element && element.contains(other) && summaryText(other).length >= 24));
+      for (const element of assistants) {
+        if (summaryRoleFromElement(element) === 'user') continue;
+        const text = summaryText(element);
+        if (text.length < 16) continue;
+        entries.push({ element, role: 'assistant', text });
+      }
+    } else {
+      assistants = assistantEntries.map((entry) => entry.element);
+    }
+    if (!roleEntries.some((entry) => entry.role === 'user')) {
+      for (const element of Array.from(document.querySelectorAll(SUMMARY_GENERIC_USER_SELECTOR)).slice(0, 1000)) {
+        if (!isSummaryElementVisible(element) || isSummaryElementExcluded(element)) continue;
+        if (assistants.some((assistant) => assistant === element || assistant.contains(element) || element.contains(assistant))) continue;
+        if (summaryRoleFromElement(element) !== 'user') continue;
+        const text = summaryText(element);
+        if (text.length < 2 || text.length > 8000) continue;
+        entries.push({ element, role: 'user', text });
+      }
+    }
+    return entries;
+  }
+
+  function collectSummaryTurns() {
+    const roleEntries = collectSummaryRoleNodes();
+    // If both a wrapper and its child carry an explicit role, keep the outer one.
+    const explicitEntries = roleEntries.filter((entry) => !roleEntries.some((other) =>
+      other !== entry && other.role === entry.role && other.element.contains(entry.element)));
+    const assistantEntries = explicitEntries.filter((entry) => entry.role === 'assistant');
+    const entries = [...explicitEntries, ...collectSummaryGenericEntries(assistantEntries, explicitEntries)];
+    const uniqueEntries = entries.filter((entry, index) => entries.findIndex((other) =>
+      other.element === entry.element && other.role === entry.role) === index);
+    uniqueEntries.sort((left, right) => {
+      if (left.element === right.element) return 0;
+      const position = left.element.compareDocumentPosition(right.element);
+      if (position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+      if (position & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+      return 0;
+    });
+
+    const turns = [];
+    let totalChars = 0;
+    for (const entry of uniqueEntries) {
+      const text = entry.text.slice(0, 100000);
+      if (!text) continue;
+      const previous = turns[turns.length - 1];
+      if (previous && previous.role === entry.role && previous.text === text) continue;
+      if (turns.length >= 2000 || totalChars >= 3000000) break;
+      turns.push({ role: entry.role, text });
+      totalChars += text.length;
+    }
+    return turns;
+  }
+
+  function isSummaryProviderGenerating() {
+    const stopSelectors = [
+      CHATGPT_STOP_BUTTON_SELECTOR,
+      'button[data-testid="stop-button"]',
+      '[data-testid="composer-stop-button"]',
+      'button[aria-label*="Stop generating" i]',
+      'button[aria-label*="Stop response" i]',
+      'button[aria-label*="Cancel generation" i]',
+      'button[aria-label*="停止生成"]',
+      'button[aria-label*="停止回答"]',
+      'button[aria-label*="停止响应"]',
+      'button[aria-label*="停止输出"]'
+    ];
+    for (const selector of stopSelectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        if (isSummaryElementVisible(element)) return true;
+      }
+    }
+    const exactStopRe = /^(?:stop(?:\s+(?:generating|response|answering|output|thinking))?|停止(?:生成|回答|响应|输出|思考)?|中止(?:生成|回答)?|取消发送)$/i;
+    const buttons = Array.from(document.querySelectorAll('button, [role="button"]')).slice(0, 400);
+    for (const button of buttons) {
+      if (!isSummaryElementVisible(button)) continue;
+      const label = `${button.getAttribute('aria-label') || ''} ${button.getAttribute('title') || ''} ${(button.innerText || '').trim()}`
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (label.length > 0 && label.length <= 28 && exactStopRe.test(label)) return true;
+    }
+    return false;
+  }
+
+  function handleConversationCollect(data) {
+    if (!data || data.context !== 'multi-panel' || !data.requestId || window.parent === window) return;
+    let turns = [];
+    let error = '';
+    let status = 'empty';
+    try {
+      turns = collectSummaryTurns();
+      const generating = isSummaryProviderGenerating();
+      const hasAnswer = turns.some((turn) => turn.role === 'assistant');
+      status = generating ? 'generating' : hasAnswer ? 'complete' : 'empty';
+    } catch (collectError) {
+      console.warn('[Conversation Export] Could not read the conversation:', collectError);
+      error = 'extract-failed';
+      status = 'error';
+    }
+    try {
+      window.parent.postMessage({
+        type: PANELIZE_CONVERSATION_RESULT,
+        context: 'multi-panel',
+        requestId: data.requestId,
+        providerId: data.providerId || detectProvider() || '',
+        status,
+        isGenerating: status === 'generating',
+        turns,
+        url: window.location.href,
+        title: document.title,
+        error
+      }, '*');
+    } catch (postError) {
+      // Ignore a frame that was detached while the export ran.
+    }
+  }
+
   // Handle text injection message
   function handleTextInjection(event) {
     // Validate event data structure
@@ -7942,6 +8218,11 @@
 
     // Every message type below acts on the page; check the sender first.
     if (!isFromMultiPanelHost(event)) {
+      return;
+    }
+
+    if (event.data.type === PANELIZE_CONVERSATION_COLLECT && event.data.context === 'multi-panel') {
+      handleConversationCollect(event.data);
       return;
     }
 

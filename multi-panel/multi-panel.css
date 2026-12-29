@@ -3572,3 +3572,17 @@ html.snapshot-hide-cursor *::after {
     max-width: 100%;
   }
 }
+
+/* One-click conversation export button (busy feedback only; normal style matches toolbar buttons) */
+#export-all-btn.is-busy {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+#export-all-btn.is-busy .material-symbols-outlined {
+  animation: export-all-spin 0.9s linear infinite;
+}
+
+@keyframes export-all-spin {
+  to { transform: rotate(360deg); }
+}

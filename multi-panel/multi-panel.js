@@ -164,6 +164,7 @@ import {
   getRowColumnWidthForPanelCount,
   setupPanelResize
 } from '../modules/panel-resize.js';
+import { setupConversationExport } from '../modules/conversation-export.js';
 import {
   MULTI_PANEL_MUTED_SLOTS_KEY,
   matchRestoredMutedPanelIds,
@@ -665,6 +666,12 @@ async function init() {
   setupEventListeners();
   setupRatingPrompt();
   setupShareSnapshot();
+  setupConversationExport({
+    getPanels: () => panels,
+    getProviderName: (providerId) => getProviderById(providerId)?.name || providerId,
+    getTargetOrigins: (providerId) => getProviderFrameOrigins(providerId),
+    showToast
+  });
   updateTemporaryChatButtonState();
   focusUnifiedInput({ force: true });
 

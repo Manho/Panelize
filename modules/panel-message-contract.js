@@ -188,6 +188,14 @@ export const HOST_TO_FRAME_MESSAGES = Object.freeze([
       'content-scripts/text-injection-all-providers.js',
       'content-scripts/custom-provider-driver.js'
     ]
+  }),
+  freezeContractEntry({
+    type: 'PANELIZE_CONVERSATION_COLLECT',
+    action: null,
+    direction: 'host-to-frame',
+    payloadFields: ['type', 'context', 'requestId', 'providerId'],
+    senderFiles: ['modules/conversation-export.js'],
+    receiverFiles: ['content-scripts/text-injection-all-providers.js']
   })
 ]);
 
@@ -326,5 +334,24 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
       'content-scripts/custom-provider-driver.js'
     ],
     receiverFiles: ['modules/snapshot-capture.js']
+  }),
+  freezeContractEntry({
+    type: 'PANELIZE_CONVERSATION_RESULT',
+    action: null,
+    direction: 'frame-to-host',
+    payloadFields: [
+      'type',
+      'context',
+      'requestId',
+      'providerId',
+      'status',
+      'isGenerating',
+      'turns',
+      'url',
+      'title',
+      'error'
+    ],
+    senderFiles: ['content-scripts/text-injection-all-providers.js'],
+    receiverFiles: ['modules/conversation-export.js']
   })
 ]);

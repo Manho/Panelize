@@ -10,6 +10,7 @@ const HOST_SENDER_FILES = [
   'multi-panel/multi-panel.js',
   'modules/panel-action-results.js',
   'modules/snapshot-capture.js',
+  'modules/conversation-export.js',
 ];
 
 const FRAME_SENDER_FILES = ['content-scripts/text-injection-all-providers.js'];
