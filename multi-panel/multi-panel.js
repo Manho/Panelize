@@ -156,7 +156,14 @@ import {
   getPanelFitScale,
   updatePanelFitState
 } from '../modules/panel-fit.js';
-import { setupPanelResize } from '../modules/panel-resize.js';
+import {
+  DEFAULT_ROW_COLUMN_WIDTH,
+  formatRowColumnWidthPercent,
+  getRowColumnCountForLayout,
+  getRowColumnPanelCountForWidth,
+  getRowColumnWidthForPanelCount,
+  setupPanelResize
+} from '../modules/panel-resize.js';
 import {
   MULTI_PANEL_MUTED_SLOTS_KEY,
   matchRestoredMutedPanelIds,
@@ -321,7 +328,7 @@ let pendingTabAttachmentWindowId = null;
 
 // Default panel configuration
 const DEFAULT_PROVIDERS = DEFAULT_PROVIDER_IDS;
-const MAX_PANELS = 12;
+const MAX_PANELS = 20;
 const PENDING_MULTI_PANEL_ACTION_KEY = 'pendingMultiPanelAction';
 const SEND_FOCUS_RESTORE_DELAYS = [0, 80, 200, 400, 800, 1500, 2500, 4000, 6000, 8000, 10000, 12000];
 const SEND_FOCUS_NO_BUSY_TIMEOUT_MS = 2000;
@@ -391,6 +398,7 @@ async function init() {
     storage: chrome.storage.local,
     label: t('panelResizeHandle')
   });
+  setupLayoutWidthSlider();
 
   // Initialize panels
   await initializePanels();
@@ -2064,6 +2072,24 @@ function registerStorageChangeListener() {
       currentGeminiAccountIndex = normalizeGeminiAccountIndex(
         changes.geminiAccountIndex?.newValue
       );
+    }
+
+    // Settings page changes update an already-open multi-panel window live.
+    if (areaName === 'local' && 'panelRowColumnWidth' in changes && panelResizeController) {
+      const rowColumns = getRowLayoutColumns();
+      if (rowColumns > 1) {
+        const stored = Number(changes.panelRowColumnWidth?.newValue);
+        const nextWidth = Number.isFinite(stored) && stored > 0
+          ? stored
+          : DEFAULT_ROW_COLUMN_WIDTH;
+        const nextCount = getRowColumnPanelCountForWidth(nextWidth, rowColumns);
+        const currentCount = panelResizeController.getRowColumnPanelCount?.();
+        if (nextCount !== currentCount) {
+          applyRowColumnCountFromSlider(nextCount);
+          syncLayoutWidthControl();
+          panels.forEach(updatePanelFit);
+        }
+      }
     }
 
     if (areaName === 'sync') {
@@ -6355,9 +6381,162 @@ function resizeTextarea() {
 }
 
 // ===== Modal Functions =====
+function isRowLayoutWidthAdjustable(layout = currentLayout) {
+  const match = /^1x(\d+)$/.exec(layout || '');
+  return Boolean(match) && Number(match[1]) > 1;
+}
+
+function getRowLayoutColumns(layout = currentLayout) {
+  return isRowLayoutWidthAdjustable(layout) ? getRowColumnCountForLayout(layout) : 0;
+}
+
+function formatRowColumnSliderValue(count, rowColumns) {
+  const pct = getRowColumnWidthForPanelCount(count, rowColumns);
+  const displayPct = formatRowColumnWidthPercent(pct);
+  return `${displayPct}（${count} 个）`;
+}
+
+// Points the layout-modal slider at the current whole-panel count and
+// disables it on layouts the slider does not apply to (2xN, 3xN, 1x1).
+function syncLayoutWidthControl() {
+  const control = document.getElementById('layout-width-control');
+  const slider = document.getElementById('layout-width-slider');
+  const valueEl = document.getElementById('layout-width-value');
+  const resetBtn = document.getElementById('layout-width-reset');
+  if (!control || !slider) return;
+
+  const rowColumns = getRowLayoutColumns();
+  const adjustable = rowColumns > 1;
+  slider.disabled = !adjustable;
+  if (resetBtn) resetBtn.disabled = !adjustable;
+  control.classList.toggle('is-disabled', !adjustable);
+
+  // One slider step = one whole visible panel: 1 (100%) up to all panels
+  // in the selected 1xN layout (100 / N%). Never stops on a half panel.
+  slider.min = '1';
+  slider.step = '1';
+  slider.max = String(Math.max(1, rowColumns));
+  if (!adjustable) {
+    slider.value = '1';
+    if (valueEl) valueEl.textContent = '—';
+    control.title = '仅 1×N（N>1）布局支持调整每页显示的 AI 数量';
+    return;
+  }
+
+  const stored = Number(panelResizeController?.getRowColumnWidth?.());
+  const width = Number.isFinite(stored) && stored > 0 ? stored : DEFAULT_ROW_COLUMN_WIDTH;
+  const count = Number(panelResizeController?.getRowColumnPanelCount?.())
+    || getRowColumnPanelCountForWidth(width, rowColumns);
+  slider.value = String(count);
+  if (valueEl) valueEl.textContent = formatRowColumnSliderValue(count, rowColumns);
+  control.title = `每页显示的 AI 数量：1 个（100%）到 ${rowColumns} 个（${formatRowColumnWidthPercent(getRowColumnWidthForPanelCount(rowColumns, rowColumns))}），按整数吸附，窗口缩放时比例不变；双击恢复每页 2 个（50%）`;
+}
+
+function getPanelElementList() {
+  return panels
+    .map((panel) => document.getElementById(panel.id))
+    .filter(Boolean);
+}
+
+function getFirstVisiblePanelIndex() {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return 0;
+  const paddingLeft = parseFloat(getComputedStyle(grid).paddingLeft) || 0;
+  const visibleLeft = grid.scrollLeft + paddingLeft;
+  const panelEls = getPanelElementList();
+  for (let index = 0; index < panelEls.length; index += 1) {
+    const el = panelEls[index];
+    if (el.offsetLeft + el.offsetWidth > visibleLeft + 1) {
+      return index;
+    }
+  }
+  return Math.max(0, panelEls.length - 1);
+}
+
+// Keeps the first visible panel anchored after a width change. Because every
+// column has the same width and each page fits an exact whole number of panels,
+// any panel-start index shows complete panels only (no half panel at either edge).
+function alignPanelGridToPanelStart(index) {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  const panelEls = getPanelElementList();
+  if (!panelEls.length) return;
+
+  const perPage = Math.max(1, Number(panelResizeController?.getRowColumnPanelCount?.()) || 1);
+  const maxStart = Math.max(0, panelEls.length - perPage);
+  const targetIndex = Math.min(Math.max(0, Math.round(Number(index) || 0)), maxStart);
+  const targetEl = panelEls[targetIndex];
+  const paddingLeft = parseFloat(getComputedStyle(grid).paddingLeft) || 0;
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  const target = Math.min(max, Math.max(0, targetEl.offsetLeft - paddingLeft));
+  grid.scrollLeft = target;
+}
+
+function applyRowColumnWidthFromSlider(width) {
+  const anchorIndex = getFirstVisiblePanelIndex();
+  panelResizeController?.setRowColumnWidth?.(width);
+  alignPanelGridToPanelStart(anchorIndex);
+}
+
+function applyRowColumnCountFromSlider(count) {
+  const rowColumns = getRowLayoutColumns();
+  if (rowColumns <= 1) return;
+  const nextCount = Math.min(rowColumns, Math.max(1, Math.round(Number(count) || 1)));
+  applyRowColumnWidthFromSlider(getRowColumnWidthForPanelCount(nextCount, rowColumns));
+}
+
+function setupLayoutWidthSlider() {
+  const slider = document.getElementById('layout-width-slider');
+  const valueEl = document.getElementById('layout-width-value');
+  const control = document.getElementById('layout-width-control');
+  const resetBtn = document.getElementById('layout-width-reset');
+  if (!slider) return;
+
+  const endSlide = () => {
+    if (!document.body.classList.contains('panel-width-sliding')) return;
+    document.body.classList.remove('panel-width-sliding');
+    requestAnimationFrame(() => panels.forEach(updatePanelFit));
+  };
+  window.addEventListener('pointerup', endSlide, true);
+  window.addEventListener('pointercancel', endSlide, true);
+
+  slider.addEventListener('pointerdown', () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    // Pause fit-scale feedback while dragging so iframe pages resize once,
+    // not in repeated zoom cycles as the slider moves.
+    document.body.classList.add('panel-width-sliding');
+  });
+
+  slider.addEventListener('input', () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    const rowColumns = getRowLayoutColumns();
+    const count = Math.min(rowColumns, Math.max(1, Math.round(Number(slider.value) || 1)));
+    if (valueEl) valueEl.textContent = formatRowColumnSliderValue(count, rowColumns);
+    applyRowColumnCountFromSlider(count);
+  });
+
+  // Double-click or reset restores the default 50% (two panels per page).
+  const resetRowColumnWidth = () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    const rowColumns = getRowLayoutColumns();
+    const defaultCount = Math.min(rowColumns, 2);
+    endSlide();
+    applyRowColumnCountFromSlider(defaultCount);
+    panels.forEach(updatePanelFit);
+    syncLayoutWidthControl();
+  };
+  slider.addEventListener('dblclick', resetRowColumnWidth);
+  resetBtn?.addEventListener('click', resetRowColumnWidth);
+  slider.addEventListener('blur', endSlide);
+
+  if (control) control.classList.toggle('is-disabled', !isRowLayoutWidthAdjustable());
+  if (resetBtn) resetBtn.disabled = !isRowLayoutWidthAdjustable();
+}
+
 function openLayoutModal() {
   const modal = document.getElementById('layout-modal');
   modal.style.display = 'flex';
+  syncLayoutWidthControl();
 
   // Mark current layout as active
   document.querySelectorAll('.layout-option').forEach(btn => {

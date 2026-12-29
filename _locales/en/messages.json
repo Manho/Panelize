@@ -1326,5 +1326,10 @@
   },
   "msgCopyLinkFailed": {
     "message": "Couldn't copy the link"
-  }
+  },
+  "labelPanelWidth": { "message": "Panels per page" },
+  "descPanelWidth": { "message": "Choose how many whole AI panels to show per page, from 1 to all (no half panels)" },
+  "btnPanelWidthReset": { "message": "Reset" },
+  "msgPanelWidthUpdated": { "message": "Panel width updated" },
+  "msgPanelWidthReset": { "message": "Panel width reset" }
 }

@@ -16,6 +16,7 @@ export const LAYOUT_PANEL_COUNTS = {
   '1x10': 10,
   '1x11': 11,
   '1x12': 12,
+  '1x20': 20,
   '2x1': 2,
   '2x2': 4,
   '2x3': 6,

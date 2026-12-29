@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   PANEL_RESIZE_MIN_WIDTH,
+  formatRowColumnWidthPercent,
+  getRowColumnCountForLayout,
+  getRowColumnPanelCountForWidth,
+  getRowColumnWidthForPanelCount,
+  snapRowColumnWidth,
   getColumnTemplate,
   getColumnWeights,
   isValidColumnWeights,
@@ -85,5 +90,27 @@ describe('setupPanelResize', () => {
     await expect(setupPanelResize({ grid: null, getLayout: () => '1x3', storage, label: '' }))
       .resolves.toBeUndefined();
     expect(storage.get).not.toHaveBeenCalled();
+  });
+});
+describe('row layout per-page width', () => {
+  it('maps 1xN layouts and whole-panel counts to fixed percentages', () => {
+    expect(getRowColumnCountForLayout('1x20')).toBe(20);
+    expect(getRowColumnCountForLayout('2x2')).toBe(0);
+    expect(getRowColumnWidthForPanelCount(1, 12)).toBe(100);
+    expect(getRowColumnWidthForPanelCount(2, 12)).toBe(50);
+    expect(getRowColumnWidthForPanelCount(3, 12)).toBeCloseTo(33.3333, 3);
+  });
+
+  it('snaps arbitrary widths to whole panels only (never half panels)', () => {
+    expect(getRowColumnPanelCountForWidth(51, 12)).toBe(2);
+    expect(snapRowColumnWidth(48, 12)).toBe(50);
+    expect(snapRowColumnWidth(17, 12)).toBeCloseTo(16.6667, 3);
+    expect(snapRowColumnWidth(4, 20)).toBe(5);
+  });
+
+  it('formats percentages compactly', () => {
+    expect(formatRowColumnWidthPercent(50)).toBe('50%');
+    expect(formatRowColumnWidthPercent(100 / 3)).toBe('33.3%');
+    expect(formatRowColumnWidthPercent(5)).toBe('5%');
   });
 });

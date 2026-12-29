@@ -68,6 +68,14 @@ import {
   checkForUpdates
 } from '../modules/version-checker.js';
 import {
+  DEFAULT_ROW_COLUMN_WIDTH,
+  formatRowColumnWidthPercent,
+  getRowColumnCountForLayout,
+  getRowColumnPanelCountForWidth,
+  getRowColumnWidthForPanelCount,
+  snapRowColumnWidth
+} from '../modules/panel-resize.js';
+import {
   t,
   translatePage,
   getCurrentLanguage,
@@ -3924,6 +3932,49 @@ function setupEventListeners() {
 
   // Multi-Panel: Layout selection
   const multiPanelLayoutSelect = document.getElementById('multi-panel-layout-select');
+  const panelWidthSetting = document.getElementById('panel-width-setting');
+  const panelWidthSlider = document.getElementById('panel-width-slider');
+  const panelWidthValue = document.getElementById('panel-width-value');
+  const panelWidthReset = document.getElementById('panel-width-reset');
+  let savedPanelWidth = DEFAULT_ROW_COLUMN_WIDTH;
+
+  const getSelectedRowColumns = () => {
+    const layout = multiPanelLayoutSelect?.value || '1x3';
+    const columns = getRowColumnCountForLayout(layout);
+    return columns > 1 ? columns : 0;
+  };
+
+  // The slider works in whole panels (1..N), with fixed width ratios 100/N%.
+  const renderPanelWidth = (width = savedPanelWidth) => {
+    if (!panelWidthSlider) return;
+    const rowColumns = getSelectedRowColumns();
+    const adjustable = rowColumns > 1;
+    panelWidthSlider.disabled = !adjustable;
+    if (panelWidthReset) panelWidthReset.disabled = !adjustable;
+    panelWidthSetting?.classList.toggle('is-disabled', !adjustable);
+    panelWidthSlider.min = '1';
+    panelWidthSlider.max = String(Math.max(1, rowColumns));
+    panelWidthSlider.step = '1';
+
+    if (!adjustable) {
+      panelWidthSlider.value = '1';
+      if (panelWidthValue) panelWidthValue.textContent = '—';
+      return;
+    }
+
+    const numeric = Number(width);
+    const hasWidth = Number.isFinite(numeric) && numeric > 0;
+    const pct = snapRowColumnWidth(
+      hasWidth ? numeric : DEFAULT_ROW_COLUMN_WIDTH,
+      rowColumns
+    );
+    const count = getRowColumnPanelCountForWidth(pct, rowColumns);
+    panelWidthSlider.value = String(count);
+    if (panelWidthValue) {
+      panelWidthValue.textContent = `${formatRowColumnWidthPercent(pct)}（${count} 个）`;
+    }
+  };
+
   if (multiPanelLayoutSelect) {
     // Load saved layout
     chrome.storage.sync.get({ multiPanelLayout: '1x3' }, (result) => {
@@ -3931,12 +3982,52 @@ function setupEventListeners() {
       const hasOption = Array.from(multiPanelLayoutSelect.options).some(option => option.value === storedLayout);
       multiPanelLayoutSelect.value = hasOption ? storedLayout : '1x3';
       fitSelectWidth(multiPanelLayoutSelect);
+      renderPanelWidth(savedPanelWidth);
     });
 
     multiPanelLayoutSelect.addEventListener('change', async (e) => {
       await chrome.storage.sync.set({ multiPanelLayout: e.target.value });
+      renderPanelWidth(savedPanelWidth);
       showStatus('success', t('msgLayoutUpdated') || 'Layout updated');
     });
+  }
+
+  // Multi-Panel: Panels per page slider（按整数个吸附，存入 panelRowColumnWidth 百分比）
+  if (panelWidthSlider) {
+    chrome.storage.local.get({ panelRowColumnWidth: null }).then((result) => {
+      const stored = Number(result ? result.panelRowColumnWidth : null);
+      savedPanelWidth = Number.isFinite(stored) && stored > 0
+        ? stored
+        : DEFAULT_ROW_COLUMN_WIDTH;
+      renderPanelWidth(savedPanelWidth);
+    });
+    panelWidthSlider.addEventListener('input', async () => {
+      const rowColumns = getSelectedRowColumns();
+      if (rowColumns <= 1) return;
+      const count = Math.min(rowColumns, Math.max(1, Math.round(Number(panelWidthSlider.value) || 1)));
+      const pct = getRowColumnWidthForPanelCount(count, rowColumns);
+      savedPanelWidth = pct;
+      if (panelWidthValue) {
+        panelWidthValue.textContent = `${formatRowColumnWidthPercent(pct)}（${count} 个）`;
+      }
+      await chrome.storage.local.set({ panelRowColumnWidth: pct });
+      showStatus('success', t('msgPanelWidthUpdated') || 'Panel width updated');
+    });
+    panelWidthReset?.addEventListener('click', async () => {
+      savedPanelWidth = DEFAULT_ROW_COLUMN_WIDTH;
+      await chrome.storage.local.set({ panelRowColumnWidth: null });
+      renderPanelWidth(DEFAULT_ROW_COLUMN_WIDTH);
+      showStatus('success', t('msgPanelWidthReset') || 'Panel width reset');
+    });
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !('panelRowColumnWidth' in changes)) return;
+      const stored = Number(changes.panelRowColumnWidth?.newValue);
+      savedPanelWidth = Number.isFinite(stored) && stored > 0
+        ? stored
+        : DEFAULT_ROW_COLUMN_WIDTH;
+      renderPanelWidth(savedPanelWidth);
+    });
+    renderPanelWidth(savedPanelWidth);
   }
 }
 

@@ -1305,5 +1305,10 @@
   },
   "msgCopyLinkFailed": {
     "message": "无法复制链接"
-  }
+  },
+  "labelPanelWidth": { "message": "每页显示" },
+  "descPanelWidth": { "message": "按固定比例调整每页显示的 AI 数量，从 1 个到全部（不出现半个面板）" },
+  "btnPanelWidthReset": { "message": "重置" },
+  "msgPanelWidthUpdated": { "message": "面板宽度已更新" },
+  "msgPanelWidthReset": { "message": "面板宽度已重置" }
 }

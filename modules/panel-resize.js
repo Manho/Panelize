@@ -8,6 +8,62 @@
  */
 
 export const PANEL_COLUMN_WEIGHTS_KEY = 'panelColumnWeights';
+/** Uniform column width percentage for 1xN row layouts (50 = 2 panels per page). */
+export const PANEL_ROW_COLUMN_WIDTH_KEY = 'panelRowColumnWidth';
+/** Default row-layout width: 50% shows two AI panels per page at any window size. */
+export const DEFAULT_ROW_COLUMN_WIDTH = 50;
+/** Allowed percentage range for the row-layout width slider (100% = one panel). */
+export const MIN_ROW_COLUMN_WIDTH = 100 / 20;
+export const MAX_ROW_COLUMN_WIDTH = 100;
+
+/** Returns the intrinsic column count for 1xN layouts, or 0 for other layouts. */
+export function getRowColumnCountForLayout(layout) {
+  const match = /^1x(\d+)$/.exec(layout || '');
+  return match ? Number(match[1]) : 0;
+}
+
+/** Percentage width that shows exactly `count` equal panels on one page. */
+export function getRowColumnWidthForPanelCount(count, rowColumns) {
+  const maxColumns = Math.max(1, Math.floor(Number(rowColumns) || 1));
+  const numeric = Number(count);
+  const visibleCount = Number.isFinite(numeric)
+    ? Math.min(maxColumns, Math.max(1, Math.round(numeric)))
+    : Math.min(maxColumns, 2);
+  return 100 / visibleCount;
+}
+
+/** Number of whole panels visible per page for a width percentage. */
+export function getRowColumnPanelCountForWidth(width, rowColumns) {
+  const maxColumns = Math.max(1, Math.floor(Number(rowColumns) || 1));
+  const numeric = Number(width);
+  const pct = Number.isFinite(numeric) && numeric > 0
+    ? Math.min(MAX_ROW_COLUMN_WIDTH, Math.max(100 / maxColumns, numeric))
+    : DEFAULT_ROW_COLUMN_WIDTH;
+  return Math.min(maxColumns, Math.max(1, Math.round(100 / pct)));
+}
+
+/**
+ * Snaps an arbitrary width to the nearest whole-panel ratio (1/1, 1/2,
+ * 1/3, ..., 1/totalColumns). This is what keeps every page free of half panels.
+ */
+export function snapRowColumnWidth(width, rowColumns) {
+  const maxColumns = Math.max(1, Math.floor(Number(rowColumns) || 1));
+  if (maxColumns <= 1) {
+    return MAX_ROW_COLUMN_WIDTH;
+  }
+  const count = getRowColumnPanelCountForWidth(width, maxColumns);
+  return getRowColumnWidthForPanelCount(count, maxColumns);
+}
+
+/** Short display text, e.g. 50%, 33.3%, 16.7%, 8.3%. */
+export function formatRowColumnWidthPercent(width) {
+  const numeric = Number(width);
+  if (!Number.isFinite(numeric)) {
+    return '';
+  }
+  const rounded = Math.round(numeric * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`;
+}
 /** Columns are not dragged narrower than this (or than they already are). */
 export const PANEL_RESIZE_MIN_WIDTH = 200;
 /** Arrow keys move a focused handle this far. */
@@ -105,12 +161,34 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     return;
   }
   let weightsByLayout = {};
+  let rowColumnWidth = DEFAULT_ROW_COLUMN_WIDTH;
   try {
     const stored = await storage.get(PANEL_COLUMN_WEIGHTS_KEY);
     weightsByLayout = stored?.[PANEL_COLUMN_WEIGHTS_KEY] || {};
+    const storedRowWidth = await storage.get(PANEL_ROW_COLUMN_WIDTH_KEY);
+    const rowWidthValue = Number(storedRowWidth?.[PANEL_ROW_COLUMN_WIDTH_KEY]);
+    // Values above 100 are legacy fixed-pixel widths; fall back to 50%.
+    if (
+      Number.isFinite(rowWidthValue)
+      && rowWidthValue >= MIN_ROW_COLUMN_WIDTH
+      && rowWidthValue <= MAX_ROW_COLUMN_WIDTH
+    ) {
+      rowColumnWidth = rowWidthValue;
+    } else if (Number.isFinite(rowWidthValue) && (rowWidthValue > MAX_ROW_COLUMN_WIDTH || rowWidthValue < MIN_ROW_COLUMN_WIDTH)) {
+      rowColumnWidth = DEFAULT_ROW_COLUMN_WIDTH;
+      storage.set({ [PANEL_ROW_COLUMN_WIDTH_KEY]: DEFAULT_ROW_COLUMN_WIDTH }).catch((error) => {
+        console.warn('[Panel resize] Could not migrate legacy row width:', error);
+      });
+    }
   } catch (error) {
     console.warn('[Panel resize] Could not load column widths:', error);
   }
+
+  /** Column count of a 1xN row layout, or 0 for any other layout. */
+  const getRowColumnCount = () => {
+    const match = /^1x(\d+)$/.exec(getLayout() || '');
+    return match ? Number(match[1]) : 0;
+  };
 
   const layer = document.createElement('div');
   layer.className = 'panel-resize-handles';
@@ -155,9 +233,54 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
 
   const applyLayout = () => {
     grid.style.gridTemplateColumns = '';
+    const rowColumns = getRowColumnCount();
+    if (rowColumns > 1) {
+      // Widths snap to whole-panel ratios (100%, 50%, 33.3%, 25%, ...):
+      // each page shows an exact, fixed number of panels at any window size.
+      // The gap compensation makes N panels fit exactly, with no partial panel.
+      const pct = snapRowColumnWidth(rowColumnWidth, rowColumns);
+      if (Math.abs(pct - rowColumnWidth) > 1e-6) {
+        rowColumnWidth = pct;
+        storage.set({ [PANEL_ROW_COLUMN_WIDTH_KEY]: pct }).catch((error) => {
+          console.warn('[Panel resize] Could not save snapped row column width:', error);
+        });
+      }
+      const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+      const gapOffset = round(gap * (1 - pct / 100), 4);
+      // Only reserve tracks for panels that are actually open. Reserving all
+      // 20 tracks for a 1x20 layout when only 13 panels exist would leave a
+      // large empty scroll tail and could show blank half-pages.
+      const openPanelCount = grid.querySelectorAll(':scope > .panel-item').length;
+      const trackCount = Math.max(1, Math.min(rowColumns, openPanelCount || rowColumns));
+      grid.style.gridTemplateColumns = `repeat(${trackCount}, calc(${pct}% - ${gapOffset}px))`;
+      renderHandles();
+      return;
+    }
     const { widths, minWidth } = readGrid(grid);
     const weights = weightsByLayout[getLayout()];
     applyWeights(isValidColumnWeights(weights, widths.length) && widths.length > 1 ? weights : null, minWidth);
+  };
+
+  const setRowColumnWidth = (width) => {
+    const rowColumns = getRowColumnCount();
+    const numeric = Number(width);
+    const next = rowColumns > 1
+      ? snapRowColumnWidth(Number.isFinite(numeric) && numeric > 0 ? numeric : DEFAULT_ROW_COLUMN_WIDTH, rowColumns)
+      : MAX_ROW_COLUMN_WIDTH;
+    rowColumnWidth = next;
+    applyLayout();
+    storage.set({ [PANEL_ROW_COLUMN_WIDTH_KEY]: next }).catch((error) => {
+      console.warn('[Panel resize] Could not save row column width:', error);
+    });
+    return next;
+  };
+
+  const setRowColumnCount = (count) => {
+    const rowColumns = getRowColumnCount();
+    if (rowColumns <= 1) {
+      return setRowColumnWidth(MAX_ROW_COLUMN_WIDTH);
+    }
+    return setRowColumnWidth(getRowColumnWidthForPanelCount(count, rowColumns));
   };
 
   const moveEdge = (state, delta) => {
@@ -220,8 +343,19 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     save();
   });
 
-  new MutationObserver(applyLayout).observe(grid, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(applyLayout).observe(grid, {
+    attributes: true,
+    attributeFilter: ['class'],
+    childList: true
+  });
   new ResizeObserver(renderHandles).observe(grid);
   applyLayout();
-  return { refresh: renderHandles };
+  return {
+    refresh: renderHandles,
+    setRowColumnWidth,
+    setRowColumnCount,
+    getRowColumnWidth: () => rowColumnWidth,
+    getRowColumnCount: () => getRowColumnCount(),
+    getRowColumnPanelCount: () => getRowColumnPanelCountForWidth(rowColumnWidth, getRowColumnCount() || 1)
+  };
 }

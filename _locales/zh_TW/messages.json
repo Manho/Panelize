@@ -1305,5 +1305,10 @@
   },
   "msgCopyLinkFailed": {
     "message": "無法複製連結"
-  }
+  },
+  "labelPanelWidth": { "message": "每頁顯示" },
+  "descPanelWidth": { "message": "按固定比例調整每頁顯示的 AI 數量，從 1 個到全部（不出現半個面板）" },
+  "btnPanelWidthReset": { "message": "重設" },
+  "msgPanelWidthUpdated": { "message": "面板寬度已更新" },
+  "msgPanelWidthReset": { "message": "面板寬度已重設" }
 }

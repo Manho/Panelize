@@ -366,6 +366,32 @@ header p {
   flex-shrink: 0;
 }
 
+.panel-width-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-width-control input[type="range"] {
+  width: 150px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.panel-width-value {
+  min-width: 82px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+#panel-width-setting.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 /* Legacy toggle-switch for backwards compatibility */
 .toggle-switch {
   position: relative;

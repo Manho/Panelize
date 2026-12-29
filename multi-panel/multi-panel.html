@@ -153,6 +153,16 @@
           </button>
         </div>
         <div class="modal-body">
+          <div class="layout-width-section">
+            <div class="layout-width-control" id="layout-width-control" title="1×N 布局每页显示的 AI 数量（拖动按整数吸附：1 个=100%，2 个=50%，直到全部显示；窗口缩放时比例不变；双击恢复每页 2 个）">
+              <div class="layout-width-row">
+                <span class="layout-width-label">每页显示</span>
+                <input type="range" id="layout-width-slider" min="1" max="20" step="1" value="2" aria-label="每页显示的 AI 数量">
+                <span class="layout-width-value" id="layout-width-value">50%（2 个）</span>
+              </div>
+              <button type="button" class="layout-width-reset" id="layout-width-reset" title="恢复默认的 50%（每页显示 2 个 AI）">重置</button>
+            </div>
+          </div>
           <div class="layout-options">
             <button class="layout-option" data-layout="1x1" title="Single Panel">
               <div class="layout-preview layout-1x1-preview">
@@ -225,6 +235,12 @@
                 <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
               </div>
               <span>1x12</span>
+            </button>
+            <button class="layout-option" data-layout="1x20" title="1x20 Row">
+              <div class="layout-preview layout-1x20-preview">
+                <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+              </div>
+              <span>1x20</span>
             </button>
             <button class="layout-option" data-layout="2x1" title="2x1 Column">
               <div class="layout-preview layout-2x1-preview">
