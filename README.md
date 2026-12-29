@@ -57,9 +57,9 @@ Send one prompt from the unified input bar to up to 12 selected panels at once�
 
 Attach **PDF, DOCX, TXT, Markdown, CSV, JSON, YAML, XML, TSV, LOG**, and images once in the shared input bar. Attachments use an explicit **Fill → Submit** verification step with one-click **Retry Failed** per panel, gracefully skip panels that don't support a file type, and automatically inline plain-text files for Custom API panels. Read the [PDF & Document Upload Guide](https://panelize.dev/guides/send-pdf-to-multiple-ai-models/).
 
-### 📐 22 Layouts & In-Window Panel Controls
+### 📐 23 Layouts & In-Window Panel Controls
 
-Choose from **22 layouts** supporting up to **12 panels** (`1×1`–`1×12`, `2×1`–`2×6`, `3×1`–`3×3`, `4×2`) with draggable resizable columns, plus full in-window workspace control:
+Choose from **23 layouts** supporting up to **20 panels** (`1×1`–`1×12`, `1×20`, `2×1`–`2×6`, `3×1`–`3×3`, `4×2`) with draggable resizable columns, plus full in-window workspace control:
 - **Mute / Exclude (session-only):** Temporarily exclude any panel from `Send All`, `Fill`, and `Share` without closing its conversation.
 - **Maximize & Restore:** Expand any single panel into a full-window overlay to read long answers comfortably, then restore in one click with zero reload.
 - **Lossless Drag-and-Drop Reorder:** Drag panel headers to reorder panels using Chromium's native `Element.prototype.moveBefore()`—preserving live iframes and Custom API turns without reloading, automatically synced with Settings.
