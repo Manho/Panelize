@@ -226,10 +226,10 @@ body {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
-  height: 52px;
+  min-height: 52px;
+  height: auto;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: visible;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
@@ -386,13 +386,18 @@ body {
 /* Panel Selectors (Toolbar Provider Chips) */
 #panel-selectors {
   display: flex;
+  flex: 1 1 auto;
   gap: 6px;
+  row-gap: 6px;
   align-items: center;
-  padding-inline: 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  flex-wrap: nowrap;
+  justify-content: center;
+  overflow-x: hidden;
+  overflow-y: auto;
+  flex-wrap: wrap;
   max-width: 100%;
+  max-height: 86px;
+  min-width: 0;
+  padding: 2px 0;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -413,6 +418,7 @@ body {
   color: var(--ink);
   flex-shrink: 0;
   box-shadow: var(--shadow-1);
+  cursor: grab;
   transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
 }
 
@@ -423,7 +429,24 @@ body {
 }
 
 .panel-selector.is-dragging {
-  opacity: 0.55;
+  cursor: grabbing;
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+
+.panel-selector-drag-ghost {
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  pointer-events: none;
+  cursor: grabbing;
+  background: var(--surface) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform-origin: center;
+  transition: none;
 }
 
 body.panel-reordering #panel-selectors .panel-selector,
@@ -551,9 +574,31 @@ body.panel-reordering #panel-selectors .remove-panel {
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
   position: relative;
+}
+
+#panel-grid::-webkit-scrollbar {
+  height: 20px;
+}
+
+#panel-grid::-webkit-scrollbar-track {
+  background: var(--paper-2);
+}
+
+#panel-grid::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 58%, transparent);
+  border: 3px solid var(--paper-2);
+  border-radius: 10px;
+  min-width: 64px;
+}
+
+#panel-grid::-webkit-scrollbar-thumb:hover,
+#panel-grid::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+}
+
+#panel-grid::-webkit-scrollbar-corner {
+  background: var(--paper-2);
 }
 
 /* Single-Panel Maximize Overlay (zero-reload architecture: siblings stay mounted) */

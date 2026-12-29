@@ -250,6 +250,262 @@ let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
 
+// Horizontal scroll guard for 1xN narrow panels: focus()/scrollIntoView()
+// inside an iframe can make the browser scroll #panel-grid to the last panel
+// even when the user did not scroll. Keep the grid at the user's position
+// unless a real scroll gesture is in progress.
+let panelGridTrustedScrollLeft = 0;
+let panelGridUserScrollUntil = 0;
+let panelGridScrollGuardInstalled = false;
+
+function markPanelGridUserScrollIntent(duration = 500) {
+  panelGridUserScrollUntil = Math.max(panelGridUserScrollUntil, performance.now() + duration);
+}
+
+function setPanelGridUserScrollIntent(duration = 500) {
+  panelGridUserScrollUntil = performance.now() + duration;
+}
+
+function syncPanelGridScrollTrust() {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  panelGridTrustedScrollLeft = Math.min(Math.max(0, grid.scrollLeft || 0), max);
+}
+
+// After a manual horizontal scroll (wheel/scrollbar), settle on a whole-panel
+// boundary so the page never comes to rest showing half of an AI panel.
+function snapPanelGridScrollToNearestPanel() {
+  if (document.body.classList.contains('panel-width-sliding') || !isRowLayoutWidthAdjustable()) {
+    return;
+  }
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  const panelEls = getPanelElementList();
+  if (panelEls.length < 2) return;
+  const panelWidth = panelEls[0].getBoundingClientRect().width;
+  if (!(panelWidth > 0)) return;
+
+  const style = getComputedStyle(grid);
+  const gap = parseFloat(style.columnGap) || 0;
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const stride = panelWidth + gap;
+  if (!(stride > 0)) return;
+  const perPage = Math.max(
+    1,
+    Math.round((grid.clientWidth - paddingLeft - paddingRight + gap) / stride)
+  );
+  const maxStart = Math.max(0, panelEls.length - perPage);
+  const index = Math.min(maxStart, Math.max(0, Math.round(grid.scrollLeft / stride)));
+  const targetEl = panelEls[index];
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  const target = Math.min(max, Math.max(0, targetEl.offsetLeft - paddingLeft));
+  if (Math.abs(grid.scrollLeft - target) < 0.75) return;
+
+  markPanelGridUserScrollIntent(500);
+  panelGridTrustedScrollLeft = target;
+  if (typeof grid.scrollTo === 'function') {
+    grid.scrollTo({ left: target, behavior: 'smooth' });
+  } else {
+    grid.scrollLeft = target;
+  }
+}
+
+function normalizePanelGridWheelDelta(delta, deltaMode = 0) {
+  const numeric = Number(delta) || 0;
+  if (!numeric) return 0;
+  if (deltaMode === 1) return numeric * 40;
+  if (deltaMode === 2) {
+    return numeric * (document.getElementById('panel-grid')?.clientWidth || 800);
+  }
+  return numeric;
+}
+
+// Wheel over the bottom horizontal scrollbar drives the 1xN horizontal pager
+// one whole panel at a time, so a single wheel notch can never settle half-way
+// through an AI panel.
+function scrollPanelGridByWheel(delta, deltaMode = 0) {
+  if (maximizedPanelId || !isRowLayoutWidthAdjustable()) return false;
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return false;
+  const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+  if (max <= 1) return false;
+  const amount = normalizePanelGridWheelDelta(delta, deltaMode);
+  if (!amount) return false;
+  const panelEls = getPanelElementList();
+  if (panelEls.length < 2) return false;
+  const panelWidth = panelEls[0].getBoundingClientRect().width;
+  if (!(panelWidth > 0)) return false;
+  const style = getComputedStyle(grid);
+  const gap = parseFloat(style.columnGap) || 0;
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const stride = panelWidth + gap;
+  if (!(stride > 0)) return false;
+  const perPage = Math.max(
+    1,
+    Math.round((grid.clientWidth - paddingLeft - paddingRight + gap) / stride)
+  );
+  const maxStart = Math.max(0, panelEls.length - perPage);
+  const currentIndex = Math.min(maxStart, Math.max(0, Math.round((grid.scrollLeft || 0) / stride)));
+  const steps = Math.max(1, Math.round(Math.abs(amount) / stride));
+  const nextIndex = Math.min(maxStart, Math.max(0, currentIndex + Math.sign(amount) * steps));
+  if (nextIndex === currentIndex) return false;
+  const target = Math.min(max, Math.max(0, panelEls[nextIndex].offsetLeft - paddingLeft));
+  if (Math.abs(target - (grid.scrollLeft || 0)) < 0.75) return false;
+  markPanelGridUserScrollIntent(700);
+  panelGridTrustedScrollLeft = target;
+  grid.scrollLeft = target;
+  return true;
+}
+
+function setupPanelGridScrollGuard() {
+  if (panelGridScrollGuardInstalled) return;
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+  panelGridScrollGuardInstalled = true;
+  syncPanelGridScrollTrust();
+
+  let pointerActive = false;
+  let lastPointerActivityAt = 0;
+  let panelGridSnapTimer = 0;
+  const schedulePanelGridSnap = () => {
+    if (!isRowLayoutWidthAdjustable()) return;
+    clearTimeout(panelGridSnapTimer);
+    panelGridSnapTimer = setTimeout(() => {
+      if (pointerActive && performance.now() - lastPointerActivityAt < 5000) {
+        schedulePanelGridSnap();
+        return;
+      }
+      snapPanelGridScrollToNearestPanel();
+    }, 180);
+  };
+  const isInsideGrid = (target) => target === grid || (target instanceof Node && grid.contains(target));
+  const isGridKeyboardTarget = () => {
+    const active = document.activeElement;
+    return active === grid || (active instanceof Node && grid.contains(active));
+  };
+
+  window.addEventListener('wheel', (event) => {
+    if (isInsideGrid(event.target)) markPanelGridUserScrollIntent(450);
+  }, { capture: true, passive: true });
+
+  // Plain wheel over the grid surface / bottom scrollbar scrolls the row
+  // layout left and right instead of doing nothing. Vertical scrolling inside
+  // an AI panel is handled by that panel's own iframe and is left untouched.
+  grid.addEventListener('wheel', (event) => {
+    if (event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
+    const absX = Math.abs(event.deltaX);
+    const absY = Math.abs(event.deltaY);
+    const delta = absX > absY ? event.deltaX : event.deltaY;
+    if (scrollPanelGridByWheel(delta, event.deltaMode)) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+
+  const markTouch = (event) => {
+    if (isInsideGrid(event.target)) markPanelGridUserScrollIntent(450);
+  };
+  window.addEventListener('touchstart', markTouch, { capture: true, passive: true });
+  window.addEventListener('touchmove', markTouch, { capture: true, passive: true });
+
+  window.addEventListener('keydown', (event) => {
+    // Only arrow/page/Space keys aimed at the grid itself count as scrolling.
+    // Do not treat Shift+anything (e.g. IME switching or typing capitals in the
+    // unified input) or keys typed in the input box as scroll permission.
+    if (!isGridKeyboardTarget()) return;
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '];
+    if (!keys.includes(event.key)) return;
+    markPanelGridUserScrollIntent(500);
+  }, true);
+
+  grid.addEventListener('pointerdown', () => {
+    pointerActive = true;
+    lastPointerActivityAt = performance.now();
+    markPanelGridUserScrollIntent(450);
+  }, true);
+
+  const endPointer = () => {
+    if (!pointerActive) return;
+    pointerActive = false;
+    // Inertia/snap scroll after releasing the scrollbar should still be
+    // accepted, but only briefly. Override (do not extend) the pointerdown
+    // permission so the guard is never left open for a long time.
+    setPanelGridUserScrollIntent(450);
+  };
+  window.addEventListener('pointermove', (event) => {
+    if (!pointerActive) return;
+    if (!(event.buttons & 1)) {
+      // The pointer was released somewhere we did not see (e.g. an iframe or
+      // outside the window). Never leave the scroll guard permanently open.
+      endPointer();
+      return;
+    }
+    lastPointerActivityAt = performance.now();
+  }, true);
+  window.addEventListener('pointerup', endPointer, true);
+  window.addEventListener('pointercancel', endPointer, true);
+  window.addEventListener('blur', endPointer);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endPointer();
+  });
+
+  grid.addEventListener('scroll', () => {
+    const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+    const current = grid.scrollLeft;
+    const now = performance.now();
+    // A pointerdown inside the grid grants temporary scrolling, but if we
+    // never saw its pointerup (released inside an iframe/outside Chrome) the
+    // guard must recover instead of staying open forever.
+    const pointerFresh = pointerActive && (now - lastPointerActivityAt < 5000);
+    if (pointerActive && !pointerFresh) pointerActive = false;
+    const userScrolling = pointerFresh || now < panelGridUserScrollUntil;
+    if (userScrolling) {
+      if (pointerFresh) lastPointerActivityAt = now;
+      panelGridTrustedScrollLeft = Math.min(Math.max(0, current), max);
+      schedulePanelGridSnap();
+      return;
+    }
+    const target = Math.min(Math.max(panelGridTrustedScrollLeft, 0), max);
+    if (Math.abs(current - target) > 1) {
+      // Snap back immediately instead of inheriting any CSS smooth scroll, so
+      // focus()/scrollIntoView() inside an off-screen iframe never visibly
+      // drags the grid backwards before returning.
+      try {
+        grid.scrollTo({ left: target, behavior: 'instant' });
+      } catch {
+        grid.scrollLeft = target;
+      }
+    } else if (max === 0 && panelGridTrustedScrollLeft !== 0) {
+      panelGridTrustedScrollLeft = 0;
+    }
+  }, { passive: true });
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => {
+      updatePanelGridScrollTail();
+    });
+    observer.observe(grid);
+  }
+}
+
+// Row layouts sized by percentage already end each horizontal scroll stop on
+// a full page of panels with equal outer margins. Keep free scrolling so
+// focus()/scrollIntoView() inside an iframe cannot jump between pages.
+function updatePanelGridScrollTail() {
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
+
+  const isRowLayout = /^1x(\d+)$/.test(currentLayout || '') && currentLayout !== '1x1';
+  const tail = grid.querySelector(':scope > .panel-grid-scroll-tail');
+  if (tail) {
+    tail.style.display = 'none';
+    tail.style.width = '0px';
+  }
+  grid.style.scrollSnapType = isRowLayout ? 'none' : '';
+}
+
 // Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
 const DRAG_HANDLE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const MUTE_ACTIVE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
@@ -398,10 +654,12 @@ async function init() {
     storage: chrome.storage.local,
     label: t('panelResizeHandle')
   });
+  setupPanelGridScrollGuard();
   setupLayoutWidthSlider();
 
   // Initialize panels
   await initializePanels();
+  updatePanelGridScrollTail();
 
   // Setup event listeners
   setupEventListeners();
@@ -942,6 +1200,7 @@ function maximizePanel(panelId) {
   if (!maximizedPanelId) {
     preMaximizeScrollLeft = panelGrid.scrollLeft || 0;
     panelGrid.scrollLeft = 0;
+    panelGridTrustedScrollLeft = 0;
   }
 
   maximizedPanelId = panelId;
@@ -974,6 +1233,8 @@ function restoreMaximizedPanel() {
       syncPanelMaximizeButton(el, false);
     });
     panelGrid.scrollLeft = preMaximizeScrollLeft;
+    panelGridTrustedScrollLeft = preMaximizeScrollLeft;
+    updatePanelGridScrollTail();
   }
   preMaximizeScrollLeft = 0;
   syncDragHandlesVisibility();
@@ -1092,6 +1353,10 @@ function suppressNextSelectorClick(selectorEl, { pointerId = null, waitForPointe
   }
 }
 
+function removePanelSelectorGhosts() {
+  document.querySelectorAll('.panel-selector-drag-ghost').forEach((el) => el.remove());
+}
+
 function bindPanelSelectorDrag(selectorEl, panelId) {
   if (!selectorEl || selectorEl.dataset.dragBound === 'true') {
     return;
@@ -1127,12 +1392,34 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
       dragState.active = true;
       selectorEl.classList.add('is-dragging');
       document.body.classList.add('panel-reordering');
+
+      const sourceRect = dragState.rects[dragState.fromChipIndex];
+      const ghost = selectorEl.cloneNode(true);
+      ghost.classList.remove('is-dragging');
+      ghost.classList.add('panel-selector-drag-ghost');
+      ghost.removeAttribute('data-panel-id');
+      ghost.removeAttribute('data-drag-bound');
+      ghost.style.width = `${sourceRect.width}px`;
+      ghost.style.height = `${sourceRect.height}px`;
+      ghost.style.left = `${sourceRect.left}px`;
+      ghost.style.top = `${sourceRect.top}px`;
+      document.body.appendChild(ghost);
+      dragState.ghost = ghost;
+
       try {
         selectorEl.setPointerCapture?.(event.pointerId);
       } catch {
         // Synthetic pointer events may not support capture.
       }
     }
+    event.preventDefault();
+
+    if (dragState.ghost) {
+      const dx = event.clientX - dragState.startX;
+      const dy = event.clientY - dragState.startY;
+      dragState.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.04)`;
+    }
+
     const targetChipIndex = resolvePanelDropTargetIndex(
       dragState.rects,
       dragState.fromChipIndex,
@@ -1174,6 +1461,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     selectorEl.removeEventListener('lostpointercapture', handleLostPointerCapture);
 
     if (!state.active) {
+      removePanelSelectorGhosts();
       return;
     }
 
@@ -1186,6 +1474,8 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     }
 
     selectorEl.classList.remove('is-dragging');
+    state.ghost?.remove();
+    removePanelSelectorGhosts();
     state.chips.forEach((el) => {
       el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
     });
@@ -1258,6 +1548,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     if (fromChipIndex === -1 || !panels.some((p) => p.id === panelId)) {
       return;
     }
+    removePanelSelectorGhosts();
     dragState = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -1267,7 +1558,8 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
       targetPanelId: panelId,
       chips,
       rects: chips.map((el) => el.getBoundingClientRect()),
-      active: false
+      active: false,
+      ghost: null
     };
     activeSelectorDrag = {
       panelId,
@@ -3691,6 +3983,7 @@ function updatePanelSelectors() {
 
     selectorsContainer.appendChild(selector);
   });
+  updatePanelGridScrollTail();
 }
 
 async function saveProviderConfiguration({ forceOrderMerge = false } = {}) {
@@ -5828,6 +6121,7 @@ function setLayout(layout) {
 
   const panelGrid = document.getElementById('panel-grid');
   panelGrid.className = `layout-${layout}`;
+  updatePanelGridScrollTail();
 
   // Update layout button active states
   document.querySelectorAll('.layout-option').forEach(btn => {
@@ -6470,12 +6764,18 @@ function alignPanelGridToPanelStart(index) {
   const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
   const target = Math.min(max, Math.max(0, targetEl.offsetLeft - paddingLeft));
   grid.scrollLeft = target;
+  panelGridTrustedScrollLeft = target;
 }
 
 function applyRowColumnWidthFromSlider(width) {
   const anchorIndex = getFirstVisiblePanelIndex();
   panelResizeController?.setRowColumnWidth?.(width);
+  updatePanelGridScrollTail();
+  const grid = document.getElementById('panel-grid');
+  if (!grid) return;
   alignPanelGridToPanelStart(anchorIndex);
+  markPanelGridUserScrollIntent(600);
+  syncPanelGridScrollTrust();
 }
 
 function applyRowColumnCountFromSlider(count) {
@@ -6495,6 +6795,8 @@ function setupLayoutWidthSlider() {
   const endSlide = () => {
     if (!document.body.classList.contains('panel-width-sliding')) return;
     document.body.classList.remove('panel-width-sliding');
+    markPanelGridUserScrollIntent(600);
+    syncPanelGridScrollTrust();
     requestAnimationFrame(() => panels.forEach(updatePanelFit));
   };
   window.addEventListener('pointerup', endSlide, true);
@@ -6505,6 +6807,7 @@ function setupLayoutWidthSlider() {
     // Pause fit-scale feedback while dragging so iframe pages resize once,
     // not in repeated zoom cycles as the slider moves.
     document.body.classList.add('panel-width-sliding');
+    markPanelGridUserScrollIntent(1500);
   });
 
   slider.addEventListener('input', () => {
@@ -6512,6 +6815,7 @@ function setupLayoutWidthSlider() {
     const rowColumns = getRowLayoutColumns();
     const count = Math.min(rowColumns, Math.max(1, Math.round(Number(slider.value) || 1)));
     if (valueEl) valueEl.textContent = formatRowColumnSliderValue(count, rowColumns);
+    markPanelGridUserScrollIntent(1000);
     applyRowColumnCountFromSlider(count);
   });
 
