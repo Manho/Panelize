@@ -920,6 +920,29 @@ select:disabled {
   font-size: 12.5px;
 }
 
+.provider-grant-mirror-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--accent);
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease;
+}
+
+.provider-grant-mirror-btn:hover {
+  background: rgba(26, 115, 232, 0.08);
+}
+
+.provider-grant-mirror-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .provider-item[data-custom-provider="true"] .provider-info {
   min-width: 0;
   overflow: hidden;
@@ -1962,6 +1985,17 @@ select:disabled {
 [data-theme="dark"] .btn-provider-edit {
   border-color: var(--line-strong);
   color: #90caf9;
+}
+
+[data-theme="dark"] .provider-grant-mirror-btn {
+  color: #8db4ff;
+  border-color: rgba(141, 180, 255, 0.55);
+  background: rgba(110, 168, 254, 0.12);
+}
+
+[data-theme="dark"] .provider-grant-mirror-btn:hover {
+  background: rgba(110, 168, 254, 0.22);
+  border-color: #8db4ff;
 }
 
 [data-theme="dark"] .btn-provider-edit:hover {

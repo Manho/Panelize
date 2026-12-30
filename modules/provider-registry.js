@@ -26,9 +26,10 @@ const DEFAULT_CUSTOM_CAPABILITIES = Object.freeze({
 
 const frozenDescriptors = new WeakSet();
 
-function createOptionalContentScriptSpec(matchPattern, enterBehaviorScript) {
+function createOptionalContentScriptSpec(matchPatterns, enterBehaviorScript) {
+  const matches = Array.isArray(matchPatterns) ? matchPatterns : [matchPatterns];
   return Object.freeze({
-    matches: Object.freeze([matchPattern]),
+    matches: Object.freeze([...matches]),
     js: Object.freeze([
       'content-scripts/button-finder-utils.js',
       'content-scripts/enter-behavior-utils.js',
@@ -55,7 +56,10 @@ function freezeDescriptor(descriptor) {
   const frozenFrameRule = descriptor.frameRule
     ? Object.freeze({
         id: descriptor.frameRule.id,
-        urlFilter: descriptor.frameRule.urlFilter
+        urlFilter: descriptor.frameRule.urlFilter,
+        ...(Array.isArray(descriptor.frameRule.requestDomains)
+          ? { requestDomains: Object.freeze([...descriptor.frameRule.requestDomains]) }
+          : {})
       })
     : null;
   const frozenApiOriginRule = isCustomApi && descriptor.apiOriginRule
@@ -761,10 +765,28 @@ export function validateProviderDescriptor(
               `Provider "${id || '<unnamed>'}": custom provider frameRule.urlFilter must be "|${customOrigin}/"`
             );
           }
-        } else if (rule.id >= CUSTOM_FRAME_RULE_ID_MIN && rule.id <= CUSTOM_FRAME_RULE_ID_MAX) {
-          errors.push(
-            `Provider "${id || '<unnamed>'}": non-custom frameRule.id must not fall in reserved custom range ${CUSTOM_FRAME_RULE_ID_MIN}..${CUSTOM_FRAME_RULE_ID_MAX}`
-          );
+          if (rule.requestDomains !== undefined) {
+            errors.push(
+              `Provider "${id || '<unnamed>'}": custom provider frameRule.requestDomains must be omitted`
+            );
+          }
+        } else {
+          if (rule.id >= CUSTOM_FRAME_RULE_ID_MIN && rule.id <= CUSTOM_FRAME_RULE_ID_MAX) {
+            errors.push(
+              `Provider "${id || '<unnamed>'}": non-custom frameRule.id must not fall in reserved custom range ${CUSTOM_FRAME_RULE_ID_MIN}..${CUSTOM_FRAME_RULE_ID_MAX}`
+            );
+          }
+          if (rule.requestDomains !== undefined) {
+            if (
+              !Array.isArray(rule.requestDomains) ||
+              rule.requestDomains.length === 0 ||
+              !rule.requestDomains.every(isBareHostname)
+            ) {
+              errors.push(
+                `Provider "${id || '<unnamed>'}": frameRule.requestDomains must be a non-empty array of bare hostnames`
+              );
+            }
+          }
         }
         if (seenFrameRuleIds instanceof Set) {
           if (seenFrameRuleIds.has(rule.id)) {
@@ -1125,16 +1147,17 @@ export const BUILTIN_PROVIDER_DESCRIPTORS = Object.freeze([
     iconDark: '/icons/providers/dark/zhipu.svg',
     enabled: true,
     access: 'optional',
-    frameOrigins: ['https://chat.z.ai'],
-    allowedHosts: ['chat.z.ai'],
-    permissionOrigins: ['https://chat.z.ai/*'],
+    frameOrigins: ['https://chat.z.ai', 'https://zchat.z.ai'],
+    allowedHosts: ['chat.z.ai', 'zchat.z.ai'],
+    permissionOrigins: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
     contentScript: createOptionalContentScriptSpec(
-      'https://chat.z.ai/*',
+      ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
       'content-scripts/enter-behavior-zai-global.js'
     ),
     frameRule: {
       id: 1004,
-      urlFilter: 'https://chat.z.ai/*'
+      urlFilter: '|https://',
+      requestDomains: ['chat.z.ai', 'zchat.z.ai']
     },
     tempChat: null,
     capabilities: DEFAULT_BUILTIN_CAPABILITIES

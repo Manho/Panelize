@@ -33,6 +33,7 @@ import {
   loadCustomProviders,
   subscribeCustomProvidersChanged
 } from '../modules/custom-providers.js';
+import { applyCustomProviderFavicon } from '../modules/custom-provider-favicon.js';
 import { createCustomApiHostBridge } from '../modules/custom-api-bridge.js';
 import { createCustomSwRecoveryController } from '../modules/custom-sw-recovery.js';
 import { DEFAULT_PROVIDER_IDS } from '../modules/provider-defaults.js';
@@ -308,6 +309,7 @@ function getLocalizedText(key, fallback, substitutions = null) {
 
 function refreshThemeAwareProviderIcons() {
   document.querySelectorAll('img[data-provider-id]').forEach((img) => {
+    if (img.dataset.faviconLoaded === 'true') return;
     const provider = getProviderById(img.dataset.providerId);
     if (!provider) return;
     img.src = getThemeAwareProviderIcon(provider);
@@ -675,6 +677,9 @@ function createProviderIconImage(provider, className = '') {
     img.className = className;
   }
   img.dataset.providerId = provider.id;
+  void applyCustomProviderFavicon(img, provider, {
+    getFallbackSrc: () => getThemeAwareProviderIcon(getProviderById(img.dataset.providerId) || provider)
+  });
   return img;
 }
 
@@ -919,6 +924,95 @@ function syncDragHandlesVisibility() {
   selectorsContainer?.classList.toggle('is-reorderable', canDrag);
 }
 
+function removePanelSelectorDragGhost(ghostEl = null) {
+  ghostEl?.remove?.();
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('.panel-selector-drag-ghost').forEach((el) => el.remove());
+  }
+}
+
+function createPanelSelectorDragGhost(selectorEl, originRect) {
+  removePanelSelectorDragGhost();
+
+  const ghost = document.createElement('div');
+  ghost.className = selectorEl.classList.contains('is-muted')
+    ? 'panel-selector-drag-ghost is-muted'
+    : 'panel-selector-drag-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  ghost.setAttribute('inert', '');
+  ghost.tabIndex = -1;
+
+  const sourceToggle = selectorEl.querySelector('.panel-selector-toggle');
+  const ghostToggle = document.createElement('span');
+  ghostToggle.className = 'panel-selector-drag-ghost-toggle';
+  ghostToggle.setAttribute('aria-hidden', 'true');
+  ghostToggle.tabIndex = -1;
+
+  const sourceIcon = sourceToggle?.querySelector('.provider-icon');
+  if (sourceIcon) {
+    const icon = document.createElement('img');
+    icon.className = 'provider-icon';
+    icon.src = sourceIcon.getAttribute('src') || sourceIcon.src || '';
+    icon.alt = '';
+    icon.draggable = false;
+    icon.setAttribute('draggable', 'false');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.tabIndex = -1;
+    ghostToggle.appendChild(icon);
+  }
+
+  const sourceName = sourceToggle?.querySelector('.panel-selector-name');
+  if (sourceName) {
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'panel-selector-name';
+    nameSpan.textContent = sourceName.textContent || '';
+    nameSpan.setAttribute('aria-hidden', 'true');
+    nameSpan.tabIndex = -1;
+    ghostToggle.appendChild(nameSpan);
+  }
+
+  const sourceMuteIcon = sourceToggle?.querySelector('.panel-selector-mute-svg');
+  if (sourceMuteIcon) {
+    const muteIcon = sourceMuteIcon.cloneNode(true);
+    muteIcon.removeAttribute?.('id');
+    muteIcon.setAttribute?.('aria-hidden', 'true');
+    muteIcon.setAttribute?.('focusable', 'false');
+    ghostToggle.appendChild(muteIcon);
+  }
+
+  ghost.appendChild(ghostToggle);
+
+  if (selectorEl.querySelector('.remove-panel')) {
+    const removeVisual = document.createElement('span');
+    removeVisual.className = 'panel-selector-drag-ghost-remove';
+    removeVisual.setAttribute('aria-hidden', 'true');
+    removeVisual.tabIndex = -1;
+    removeVisual.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
+    ghost.appendChild(removeVisual);
+  }
+
+  ghost.style.left = `${originRect.left}px`;
+  ghost.style.top = `${originRect.top}px`;
+  if (originRect.width > 0) {
+    ghost.style.width = `${originRect.width}px`;
+  }
+  if (originRect.height > 0) {
+    ghost.style.height = `${originRect.height}px`;
+  }
+
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function updatePanelSelectorDragGhostPosition(ghostEl, dx, dy) {
+  if (!ghostEl) {
+    return;
+  }
+  ghostEl.style.setProperty('--ghost-dx', `${dx}px`);
+  ghostEl.style.setProperty('--ghost-dy', `${dy}px`);
+}
+
 function cancelActivePanelDrag() {
   if (activePanelDrag) {
     const { draggedEl, panelElements } = activePanelDrag;
@@ -931,6 +1025,7 @@ function cancelActivePanelDrag() {
   if (activeSelectorDrag) {
     activeSelectorDrag.cancel();
   }
+  removePanelSelectorDragGhost();
   document.body.classList.remove('panel-reordering');
 }
 
@@ -1123,21 +1218,42 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
       finishDrag(false);
       return;
     }
+    const dx = event.clientX - dragState.startX;
+    const dy = event.clientY - dragState.startY;
     if (!dragState.active) {
-      const dx = event.clientX - dragState.startX;
-      const dy = event.clientY - dragState.startY;
       if (Math.hypot(dx, dy) < 6) {
         return;
       }
       dragState.active = true;
       selectorEl.classList.add('is-dragging');
       document.body.classList.add('panel-reordering');
+      dragState.ghostEl = createPanelSelectorDragGhost(selectorEl, dragState.originRect);
       try {
         selectorEl.setPointerCapture?.(event.pointerId);
       } catch {
         // Synthetic pointer events may not support capture.
       }
     }
+    updatePanelSelectorDragGhostPosition(dragState.ghostEl, dx, dy);
+
+    const liveChips = getChips();
+    const liveFromIndex = liveChips.findIndex((el) => el === selectorEl);
+    if (liveFromIndex === -1) {
+      finishDrag(false);
+      return;
+    }
+    if (
+      liveChips.length !== dragState.chips.length ||
+      liveChips.some((el, idx) => el !== dragState.chips[idx])
+    ) {
+      dragState.chips.forEach((el) => {
+        el.classList.remove('is-selector-drop-before', 'is-selector-drop-after');
+      });
+    }
+    dragState.chips = liveChips;
+    dragState.fromChipIndex = liveFromIndex;
+    dragState.rects = liveChips.map((el) => el.getBoundingClientRect());
+
     const targetChipIndex = resolvePanelDropTargetIndex(
       dragState.rects,
       dragState.fromChipIndex,
@@ -1176,7 +1292,11 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     window.removeEventListener('pointercancel', handleCancel, true);
     window.removeEventListener('blur', handleBlur);
     window.removeEventListener('keydown', handleKeyDown, true);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     selectorEl.removeEventListener('lostpointercapture', handleLostPointerCapture);
+
+    removePanelSelectorDragGhost(state.ghostEl);
+    state.ghostEl = null;
 
     if (!state.active) {
       return;
@@ -1238,6 +1358,12 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     finishDrag(false, { awaitPointerRelease: true });
   };
 
+  const handleVisibilityChange = () => {
+    if (document.hidden) {
+      finishDrag(false, { awaitPointerRelease: true });
+    }
+  };
+
   const handleKeyDown = (event) => {
     if (!dragState || !dragState.active || event.key !== 'Escape') {
       return;
@@ -1267,11 +1393,13 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      originRect: selectorEl.getBoundingClientRect(),
       fromChipIndex,
       targetChipIndex: fromChipIndex,
       targetPanelId: panelId,
       chips,
       rects: chips.map((el) => el.getBoundingClientRect()),
+      ghostEl: null,
       active: false
     };
     activeSelectorDrag = {
@@ -1285,6 +1413,7 @@ function bindPanelSelectorDrag(selectorEl, panelId) {
     window.addEventListener('pointercancel', handleCancel, true);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     selectorEl.addEventListener('lostpointercapture', handleLostPointerCapture);
   });
 }
@@ -3584,9 +3713,14 @@ async function switchPanelProvider(panelId, newProviderId) {
   const headerIcon = headerLeft.querySelector('img');
   const headerName = headerLeft.querySelector('.panel-provider-name');
   const headerRight = panelEl.querySelector('.panel-header-right');
+  delete headerIcon.dataset.faviconLoaded;
+  delete headerIcon.dataset.faviconSourceUrl;
   headerIcon.setAttribute('src', getThemeAwareProviderIcon(provider));
   headerIcon.dataset.providerId = provider.id;
   headerIcon.setAttribute('alt', provider.name);
+  void applyCustomProviderFavicon(headerIcon, provider, {
+    getFallbackSrc: () => getThemeAwareProviderIcon(getProviderById(headerIcon.dataset.providerId) || provider)
+  });
   headerName.textContent = provider.name;
   syncPanelCustomOriginBadge(panelEl, headerLeft, headerName, newProviderId);
 

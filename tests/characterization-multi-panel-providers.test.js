@@ -119,7 +119,7 @@ const EXPECTED_TARGET_ORIGINS = {
   'qwen-cn': ['https://www.qianwen.com'],
   'qwen-global': ['https://chat.qwen.ai'],
   chatglm: ['https://chatglm.cn'],
-  'zai-global': ['https://chat.z.ai'],
+  'zai-global': ['https://chat.z.ai', 'https://zchat.z.ai'],
   yuanbao: ['https://yuanbao.tencent.com'],
   aistudio: ['https://aistudio.google.com'],
 };

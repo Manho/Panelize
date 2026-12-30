@@ -1376,5 +1376,188 @@ describe('Issue #133 Multi-Panel integration: Mute, Maximize overlay, Escape gua
       refreshedChip0Toggle.click();
       expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(false);
     });
+
+    it('renders an inert, aria-hidden, non-interactive floating ghost pill on drag >= 6px, preserves focus on source chip, recomputes shifted drop rects, and leaves 0 ghosts across all exit paths', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'gemini', 'deepseek']);
+
+      const getGhosts = () => Array.from(document.querySelectorAll('.panel-selector-drag-ghost'));
+
+      // Mute chip 0 briefly to also verify muted ghost visuals carry over cleanly
+      handleByProvider.chatgpt.panelEl.querySelector('.mute-panel-btn').click();
+      let chips = mockChipRects();
+      const chip0Toggle = chips[0].querySelector('.panel-selector-toggle');
+
+      // Focus the source chip toggle before dragging
+      chip0Toggle.focus();
+      expect(document.activeElement).toBe(chip0Toggle);
+
+      // 1) Below 6px threshold: zero ghost created
+      dispatchPointer(chip0Toggle, 'pointerdown', { pointerId: 50, buttons: 1, clientX: 60, clientY: 22 });
+      dispatchPointer(window, 'pointermove', { pointerId: 50, buttons: 1, clientX: 63, clientY: 24 });
+      expect(getGhosts()).toHaveLength(0);
+
+      // 2) Crossing >= 6px creates exactly 1 decorative, inert, non-interactive ghost pill
+      dispatchPointer(window, 'pointermove', { pointerId: 50, buttons: 1, clientX: 170, clientY: 30 });
+      const ghosts = getGhosts();
+      expect(ghosts).toHaveLength(1);
+      const ghost = ghosts[0];
+
+      // Accessibility & DOM hygiene assertions
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost.inert).toBe(true);
+      expect(ghost.hasAttribute('inert')).toBe(true);
+      expect(ghost.tabIndex).toBe(-1);
+      expect(ghost.hasAttribute('id')).toBe(false);
+      expect(ghost.hasAttribute('data-panel-id')).toBe(false);
+      expect(ghost.hasAttribute('data-drag-bound')).toBe(false);
+      expect(ghost.classList.contains('is-muted')).toBe(true);
+      expect(ghost.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]')).toHaveLength(0);
+      expect(ghost.querySelectorAll('[id], [data-panel-id], [data-drag-bound], [data-provider-id]')).toHaveLength(0);
+      expect(ghost.querySelector('.panel-selector-name')?.textContent).toBe('ChatGPT');
+      expect(ghost.querySelector('.panel-selector-mute-svg')).not.toBeNull();
+      expect(ghost.style.left).toBe('10px');
+      expect(ghost.style.top).toBe('8px');
+      expect(ghost.style.width).toBe('100px');
+      expect(ghost.style.height).toBe('28px');
+      expect(ghost.style.getPropertyValue('--ghost-dx')).toBe('110px');
+      expect(ghost.style.getPropertyValue('--ghost-dy')).toBe('8px');
+
+      // Keyboard focus stays cleanly preserved on the source chip (never drops to document.body)
+      expect(document.activeElement).toBe(chip0Toggle);
+      expect(chips[0].classList.contains('is-dragging')).toBe(true);
+
+      // 3) Recompute drop target rects safely when #panel-selectors scrolls / layout shifts mid-drag
+      chips.forEach((chip, idx) => {
+        const shiftedLeft = 10 + idx * 106 - 106; // Simulates 106px horizontal scroll left
+        chip.getBoundingClientRect = () => ({
+          left: shiftedLeft,
+          top: 8,
+          right: shiftedLeft + 100,
+          bottom: 36,
+          width: 100,
+          height: 28,
+          x: shiftedLeft,
+          y: 8,
+          toJSON() {
+            return {};
+          },
+        });
+      });
+      // ClientX 160 now lands over chip 2 (shiftedLeft=116..216) instead of chip 1
+      dispatchPointer(window, 'pointermove', { pointerId: 50, buttons: 1, clientX: 160, clientY: 22 });
+      expect(ghost.style.getPropertyValue('--ghost-dx')).toBe('100px');
+      expect(ghost.style.getPropertyValue('--ghost-dy')).toBe('0px');
+      expect(chips[2].classList.contains('is-selector-drop-after')).toBe(true);
+      expect(chips[1].classList.contains('is-selector-drop-after')).toBe(false);
+
+      // Normal drop removes ghost and commits reorder to shifted target (index 2)
+      dispatchPointer(window, 'pointerup', { pointerId: 50, buttons: 0, clientX: 160, clientY: 22 });
+      expect(getGhosts()).toHaveLength(0);
+      expect(getGridProviderOrder()).toEqual(['gemini', 'deepseek', 'chatgpt']);
+
+      // 4) Zero orphan ghosts across Escape, window.blur, pointercancel, lostpointercapture,
+      //    cancelActivePanelDrag (maximize), external slot sync + updatePanelSelectors, and rapid repeated drags
+      const startActiveDrag = (pointerId) => {
+        const liveChips = mockChipRects();
+        const toggle = liveChips[0].querySelector('.panel-selector-toggle');
+        dispatchPointer(toggle, 'pointerdown', { pointerId, buttons: 1, clientX: 60, clientY: 22 });
+        dispatchPointer(window, 'pointermove', { pointerId, buttons: 1, clientX: 180, clientY: 22 });
+        expect(getGhosts()).toHaveLength(1);
+        return liveChips;
+      };
+
+      // Escape
+      startActiveDrag(51);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(getGhosts()).toHaveLength(0);
+
+      // window.blur
+      startActiveDrag(52);
+      window.dispatchEvent(new Event('blur'));
+      expect(getGhosts()).toHaveLength(0);
+
+      // pointercancel
+      startActiveDrag(53);
+      dispatchPointer(window, 'pointercancel', { pointerId: 53, buttons: 0, clientX: 180, clientY: 22 });
+      expect(getGhosts()).toHaveLength(0);
+
+      // lostpointercapture
+      const captureChips = startActiveDrag(54);
+      captureChips[0].dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 54, bubbles: true }));
+      expect(getGhosts()).toHaveLength(0);
+
+      // cancelActivePanelDrag() via maximizePanel
+      startActiveDrag(55);
+      handleByProvider.gemini.panelEl.querySelector('.maximize-panel-btn').click();
+      expect(getGhosts()).toHaveLength(0);
+      // Restore maximize
+      handleByProvider.gemini.panelEl.querySelector('.maximize-panel-btn').click();
+
+      // Rapid repeated drags (back-to-back drags never stack multiple ghosts)
+      for (let i = 0; i < 4; i += 1) {
+        startActiveDrag(60 + i);
+        dispatchPointer(window, 'pointerup', { pointerId: 60 + i, buttons: 0, clientX: 180, clientY: 22 });
+        expect(getGhosts()).toHaveLength(0);
+      }
+
+      // External slot order sync after drag ends leaves 0 ghosts
+      const externalSlots = [
+        { providerId: 'deepseek' },
+        { providerId: 'gemini' },
+        { providerId: 'chatgpt' },
+      ];
+      storageChangeListeners.forEach((fn) =>
+        fn({ multiPanelSlots: { newValue: structuredClone(externalSlots) } }, 'sync')
+      );
+      expect(getGhosts()).toHaveLength(0);
+      expect(getGridProviderOrder()).toEqual(['deepseek', 'gemini', 'chatgpt']);
+    });
+
+    it('cancels active chip drag and removes ghost on visibilitychange when document.hidden becomes true', async () => {
+      const { handleByProvider } = await bootMultiPanel(['chatgpt', 'gemini', 'deepseek']);
+      const getGhosts = () => Array.from(document.querySelectorAll('.panel-selector-drag-ghost'));
+
+      const origHiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+      let hiddenValue = false;
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => hiddenValue,
+      });
+
+      try {
+        const chips = mockChipRects();
+        const chip0Toggle = chips[0].querySelector('.panel-selector-toggle');
+        dispatchPointer(chip0Toggle, 'pointerdown', { pointerId: 70, buttons: 1, clientX: 60, clientY: 22 });
+        dispatchPointer(window, 'pointermove', { pointerId: 70, buttons: 1, clientX: 272, clientY: 22 });
+
+        expect(document.body.classList.contains('panel-reordering')).toBe(true);
+        expect(getGhosts()).toHaveLength(1);
+
+        // visibilitychange while still visible (document.hidden === false) keeps drag alive
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(document.body.classList.contains('panel-reordering')).toBe(true);
+        expect(getGhosts()).toHaveLength(1);
+
+        // visibilitychange when hidden (document.hidden === true) cancels drag & removes ghost
+        hiddenValue = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(document.body.classList.contains('panel-reordering')).toBe(false);
+        expect(chips[0].classList.contains('is-dragging')).toBe(false);
+        expect(getGhosts()).toHaveLength(0);
+
+        // Late pointerup + click after cancel neither reorders nor toggles mute
+        dispatchPointer(window, 'pointerup', { pointerId: 70, buttons: 0, clientX: 272, clientY: 22 });
+        chip0Toggle.click();
+        expect(moveBeforeSpy).not.toHaveBeenCalled();
+        expect(getGridProviderOrder()).toEqual(['chatgpt', 'gemini', 'deepseek']);
+        expect(handleByProvider.chatgpt.panelEl.classList.contains('is-muted')).toBe(false);
+      } finally {
+        if (origHiddenDescriptor) {
+          Object.defineProperty(document, 'hidden', origHiddenDescriptor);
+        } else {
+          delete document.hidden;
+        }
+      }
+    });
   });
 });

@@ -524,7 +524,7 @@ describe('custom provider access permissions, scoped DNR rules, and content-scri
       topDomainsSupported: true,
       staticEnabled: true,
       localRecords: [CUSTOM_RECORD_A],
-      grantedOrigins: ['http://127.0.0.1:3000/*', 'https://chat.z.ai/*'],
+      grantedOrigins: ['http://127.0.0.1:3000/*', 'https://chat.z.ai/*', 'https://zchat.z.ai/*'],
       enabledProviders: [CUSTOM_RECORD_A.id, 'zai-global'],
     });
 

@@ -626,7 +626,7 @@
       return 'qwen-global';
     } else if (hostname === 'chatglm.cn') {
       return 'chatglm';
-    } else if (hostname === 'chat.z.ai') {
+    } else if (hostname === 'chat.z.ai' || hostname === 'zchat.z.ai') {
       return 'zai-global';
     } else if (hostname === 'yuanbao.tencent.com') {
       return 'yuanbao';
@@ -3169,7 +3169,11 @@
       const geminiAccountPrefix = provider === 'gemini' ? getCurrentGoogleAccountPrefix() : '';
       const resolvedFallbackUrl = (provider === 'chatgpt' && options?.temporaryChat === true)
         ? 'https://chatgpt.com/?temporary-chat=true'
-        : (geminiAccountPrefix ? `https://gemini.google.com${geminiAccountPrefix}/app` : fallbackUrl);
+        : (geminiAccountPrefix
+          ? `https://gemini.google.com${geminiAccountPrefix}/app`
+          : (provider === 'zai-global' && window.location.hostname === 'zchat.z.ai'
+            ? 'https://zchat.z.ai/'
+            : fallbackUrl));
       if (provider === 'chatgpt') {
         clearChatgptComposerDraftOnce();
         markPendingChatgptNewChatComposerClear();

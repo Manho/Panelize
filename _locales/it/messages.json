@@ -309,6 +309,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "Consenti $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "Consenti l’accesso a $HOST$ così che i reindirizzamenti regionali si carichino nel pannello.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "Scorciatoia da tastiera attivata"
   },

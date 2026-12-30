@@ -28,6 +28,7 @@ describe('provider open URL helpers', () => {
     expect(isProviderCurrentUrl('chatglm', 'https://chatglm.cn/chat/general/6b238d0e2c1a80a947b1aacd')).toBe(true);
     expect(isProviderCurrentUrl('chatglm', 'https://chatglm.cn/chat/general/6b238d0e2c1a80a947b1aacd/')).toBe(true);
     expect(isProviderCurrentUrl('zai-global', 'https://chat.z.ai/c/abc123')).toBe(true);
+    expect(isProviderCurrentUrl('zai-global', 'https://zchat.z.ai/c/abc123')).toBe(true);
     expect(isProviderCurrentUrl('yuanbao', 'https://yuanbao.tencent.com/chat/agent123/chat456')).toBe(true);
     expect(isProviderCurrentUrl('aistudio', 'https://aistudio.google.com/prompts/1abcDEF234')).toBe(true);
   });
@@ -72,6 +73,8 @@ describe('provider open URL helpers', () => {
     expect(isProviderCurrentUrl('chatglm', 'https://www.chatglm.cn/main/alltoolsdetail?cid=abc123')).toBe(false);
     expect(isProviderCurrentUrl('chatglm', 'https://www.chatglm.cn/chat/general/6b238d0e2c1a80a947b1aacd')).toBe(false);
     expect(isProviderCurrentUrl('zai-global', 'https://chat.z.ai/')).toBe(false);
+    expect(isProviderCurrentUrl('zai-global', 'https://zchat.z.ai/')).toBe(false);
+    expect(isProviderAllowedUrl('zai-global', 'https://zchat.z.ai/')).toBe(true);
     expect(isProviderAllowedUrl('zai-global', 'https://evil.example/chat')).toBe(false);
     expect(isProviderCurrentUrl('yuanbao', 'https://yuanbao.tencent.com/chat/naQivTmsDa')).toBe(false);
     expect(isProviderCurrentUrl('yuanbao', 'https://yuanbao.tencent.com/chat/agent123')).toBe(false);
@@ -123,6 +126,10 @@ describe('provider open URL helpers', () => {
     expect(getProviderOpenUrl(getProviderById('chatglm'), 'https://chatglm.cn/')).toBe('https://chatglm.cn/');
     expect(getProviderOpenUrl(getProviderById('chatglm'), 'https://chatglm.cn/chat/general')).toBe('https://chatglm.cn/');
     expect(getProviderOpenUrl(getProviderById('zai-global'), 'https://z.ai/chat')).toBe('https://chat.z.ai/');
+    expect(getProviderOpenUrl(getProviderById('zai-global'), 'https://zchat.z.ai/c/abc123')).toBe(
+      'https://zchat.z.ai/c/abc123'
+    );
+    expect(getProviderOpenUrl(getProviderById('zai-global'), 'https://zchat.z.ai/')).toBe('https://chat.z.ai/');
     expect(getProviderOpenUrl(getProviderById('yuanbao'), 'https://yuanbao.tencent.com/chat/naQivTmsDa')).toBe(
       'https://yuanbao.tencent.com/chat/naQivTmsDa'
     );

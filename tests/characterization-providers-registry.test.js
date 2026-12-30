@@ -127,7 +127,7 @@ const EXPECTED_PROVIDERS = [
     icon: '/icons/providers/zhipu.svg',
     iconDark: '/icons/providers/dark/zhipu.svg',
     enabled: true,
-    optionalOrigins: ['https://chat.z.ai/*'],
+    optionalOrigins: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
   },
   {
     id: 'yuanbao',

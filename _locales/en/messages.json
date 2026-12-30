@@ -363,6 +363,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "Allow $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "Allow access to $HOST$ so regional redirects load inside panels.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "Keyboard shortcut enabled"
   },
