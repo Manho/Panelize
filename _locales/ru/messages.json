@@ -1327,5 +1327,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "Не удалось скопировать ссылку"
+  },
+  "labelPanelsPerPage": {
+    "message": "Панелей на экран"
+  },
+  "descPanelsPerPage": {
+    "message": "Задаёт, сколько панелей помещается по ширине экрана в однострочных макетах (1x2–1x12). В режиме «Авто» сохраняется стандартное поведение."
+  },
+  "panelsPerPageAuto": {
+    "message": "Авто"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Сбросить на Авто"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 на экран"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Доступно только для однострочных макетов (1x2–1x12)"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Количество панелей на экран обновлено"
   }
 }

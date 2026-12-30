@@ -157,7 +157,14 @@ import {
   getPanelFitScale,
   updatePanelFitState
 } from '../modules/panel-fit.js';
-import { setupPanelResize } from '../modules/panel-resize.js';
+import {
+  PANEL_PER_PAGE_STORAGE_KEY,
+  formatPanelsPerPageValue,
+  getRowLayoutColumns,
+  panelsPerPageToSliderValue,
+  sliderValueToPanelsPerPage
+} from '../modules/panel-per-page.js';
+import { PANEL_COLUMN_WEIGHTS_KEY, setupPanelResize } from '../modules/panel-resize.js';
 import {
   MULTI_PANEL_MUTED_SLOTS_KEY,
   matchRestoredMutedPanelIds,
@@ -236,6 +243,8 @@ let mutedPanelIds = new Set();
 let maximizedPanelId = null;
 let preMaximizeScrollLeft = 0;
 let panelResizeController = null;
+let hasUncommittedPerPagePreview = false;
+let layoutModalInitialPerPage = null;
 let pendingRestoredMutedSlots = null;
 let activePanelDrag = null;
 let activeSelectorDrag = null;
@@ -391,7 +400,11 @@ async function init() {
     grid: document.getElementById('panel-grid'),
     getLayout: () => currentLayout,
     storage: chrome.storage.local,
-    label: t('panelResizeHandle')
+    perPageStorage: chrome.storage.sync,
+    label: t('panelResizeHandle'),
+    onPerPageChange: () => {
+      syncLayoutModalPerPageControl();
+    }
   });
 
   // Initialize panels
@@ -2212,6 +2225,17 @@ function registerStorageChangeListener() {
           hasExternalOrderChange = true;
         }
       }
+      if (PANEL_PER_PAGE_STORAGE_KEY in changes) {
+        panelResizeController?.syncPanelsPerPageMap?.(
+          changes[PANEL_PER_PAGE_STORAGE_KEY]?.newValue
+        );
+        syncLayoutModalPerPageControl();
+      }
+    } else if (areaName === 'local' && PANEL_COLUMN_WEIGHTS_KEY in changes) {
+      panelResizeController?.syncColumnWeightsMap?.(
+        changes[PANEL_COLUMN_WEIGHTS_KEY]?.newValue
+      );
+      syncLayoutModalPerPageControl();
     }
   });
 }
@@ -3426,6 +3450,7 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
     document.querySelectorAll('.layout-option').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.layout === adjustedLayout);
     });
+    syncLayoutModalPerPageControl();
     // The adjusted layout is saved together with the new panel below.
   }
 
@@ -3631,6 +3656,7 @@ function removePanel(panelId, { saveConfig = true } = {}) {
     document.querySelectorAll('.layout-option').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.layout === shrunkLayout);
     });
+    syncLayoutModalPerPageControl();
   }
 
   // Update selectors
@@ -5928,6 +5954,8 @@ function updatePanelFit(panel) {
 function setLayout(layout) {
   if (!LAYOUT_PANEL_COUNTS[layout]) return;
 
+  hasUncommittedPerPagePreview = false;
+
   if (maximizedPanelId) {
     restoreMaximizedPanel();
   }
@@ -5941,6 +5969,7 @@ function setLayout(layout) {
   document.querySelectorAll('.layout-option').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.layout === layout);
   });
+  syncLayoutModalPerPageControl();
 
   // Adjust panel count if needed
   const targetCount = LAYOUT_PANEL_COUNTS[layout];
@@ -6162,6 +6191,38 @@ function setupEventListeners() {
   document.querySelectorAll('.layout-option').forEach(btn => {
     btn.addEventListener('click', () => setLayout(btn.dataset.layout));
   });
+
+  // Panels per page control inside Layout modal
+  const layoutPerPageSlider = document.getElementById('layout-panels-per-page-slider');
+  const layoutPerPageResetBtn = document.getElementById('layout-panels-per-page-reset');
+  if (layoutPerPageSlider) {
+    layoutPerPageSlider.addEventListener('input', () => {
+      const previewValue = sliderValueToPanelsPerPage(layoutPerPageSlider.value, currentLayout);
+      hasUncommittedPerPagePreview = true;
+      panelResizeController?.previewPanelsPerPage?.(previewValue, currentLayout);
+      renderLayoutModalPerPageState(previewValue);
+    });
+
+    layoutPerPageSlider.addEventListener('change', () => {
+      const committedValue = sliderValueToPanelsPerPage(layoutPerPageSlider.value, currentLayout);
+      hasUncommittedPerPagePreview = false;
+      if (committedValue === layoutModalInitialPerPage) {
+        panelResizeController?.previewPanelsPerPage?.(layoutModalInitialPerPage, currentLayout);
+      } else {
+        panelResizeController?.setPanelsPerPage?.(committedValue, currentLayout);
+        layoutModalInitialPerPage = committedValue;
+      }
+      syncLayoutModalPerPageControl();
+    });
+  }
+  if (layoutPerPageResetBtn) {
+    layoutPerPageResetBtn.addEventListener('click', () => {
+      hasUncommittedPerPagePreview = false;
+      layoutModalInitialPerPage = null;
+      panelResizeController?.resetLayoutColumns?.(currentLayout);
+      syncLayoutModalPerPageControl();
+    });
+  }
 
   // Add panel button
   const addPanelBtn = document.getElementById('add-panel-btn');
@@ -6489,17 +6550,82 @@ function resizeTextarea() {
 }
 
 // ===== Modal Functions =====
+function renderLayoutModalPerPageState(previewValue) {
+  const section = document.getElementById('layout-per-page-section');
+  const slider = document.getElementById('layout-panels-per-page-slider');
+  const valueEl = document.getElementById('layout-panels-per-page-value');
+  const maxEl = document.getElementById('layout-panels-per-page-max');
+  const layoutBadge = document.getElementById('layout-per-page-layout-badge');
+  const resetBtn = document.getElementById('layout-panels-per-page-reset');
+  const hintEl = document.getElementById('layout-per-page-hint');
+  if (!section || !slider || !valueEl) {
+    return;
+  }
+
+  const maxCols = getRowLayoutColumns(currentLayout);
+  const supported = maxCols !== null;
+  const effectiveValue = supported ? previewValue : null;
+  const hasCustomWeights = Boolean(panelResizeController?.hasCustomWeights?.(currentLayout));
+  const formattedValue = formatPanelsPerPageValue(effectiveValue, t);
+
+  if (layoutBadge) {
+    layoutBadge.textContent = currentLayout;
+  }
+  section.classList.toggle('is-disabled', !supported);
+  if (hintEl) {
+    hintEl.hidden = supported;
+  }
+  slider.disabled = !supported;
+  slider.max = String(maxCols || 1);
+  slider.value = supported ? panelsPerPageToSliderValue(effectiveValue) : '0';
+  slider.setAttribute('aria-valuetext', formattedValue);
+
+  if (maxEl) {
+    maxEl.textContent = String(maxCols || 1);
+  }
+  valueEl.textContent = formattedValue;
+  valueEl.classList.toggle('is-custom', Boolean(supported && effectiveValue !== null));
+
+  if (resetBtn) {
+    const isCleanAuto = !supported || (effectiveValue === null && !hasCustomWeights);
+    resetBtn.disabled = !supported;
+    resetBtn.classList.toggle('active', Boolean(supported && isCleanAuto));
+    resetBtn.setAttribute('aria-pressed', supported && isCleanAuto ? 'true' : 'false');
+  }
+}
+
+function syncLayoutModalPerPageControl() {
+  const perPage = panelResizeController?.getPanelsPerPage?.(currentLayout) ?? null;
+  renderLayoutModalPerPageState(perPage);
+}
+
 function openLayoutModal() {
   const modal = document.getElementById('layout-modal');
   modal.style.display = 'flex';
+  hasUncommittedPerPagePreview = false;
+  layoutModalInitialPerPage = panelResizeController?.getPanelsPerPage?.(currentLayout) ?? null;
 
   // Mark current layout as active
   document.querySelectorAll('.layout-option').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.layout === currentLayout);
   });
+  syncLayoutModalPerPageControl();
 }
 
 function closeLayoutModal() {
+  if (hasUncommittedPerPagePreview) {
+    const slider = document.getElementById('layout-panels-per-page-slider');
+    hasUncommittedPerPagePreview = false;
+    if (slider && !slider.disabled) {
+      const committedValue = sliderValueToPanelsPerPage(slider.value, currentLayout);
+      if (committedValue === layoutModalInitialPerPage) {
+        panelResizeController?.previewPanelsPerPage?.(layoutModalInitialPerPage, currentLayout);
+      } else {
+        panelResizeController?.setPanelsPerPage?.(committedValue, currentLayout);
+        layoutModalInitialPerPage = committedValue;
+      }
+    }
+  }
   document.getElementById('layout-modal').style.display = 'none';
 }
 

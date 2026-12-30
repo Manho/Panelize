@@ -1327,5 +1327,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "Impossibile copiare il link"
+  },
+  "labelPanelsPerPage": {
+    "message": "Pannelli per pagina"
+  },
+  "descPanelsPerPage": {
+    "message": "Imposta quanti pannelli entrano nella larghezza dello schermo nei layout a riga singola (1x2–1x12). Lascia su Auto per il comportamento predefinito."
+  },
+  "panelsPerPageAuto": {
+    "message": "Auto"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Ripristina su Auto"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 per pagina"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Disponibile solo per layout a riga singola (1x2–1x12)"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Pannelli per pagina aggiornati"
   }
 }

@@ -1327,5 +1327,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "Link konnte nicht kopiert werden"
+  },
+  "labelPanelsPerPage": {
+    "message": "Panels pro Seite"
+  },
+  "descPanelsPerPage": {
+    "message": "Legt fest, wie viele Panels in einzeiligen Layouts (1x2–1x12) pro Bildschirmbreite passen. Bei „Auto“ bleibt das Standardverhalten erhalten."
+  },
+  "panelsPerPageAuto": {
+    "message": "Auto"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Auf Auto zurücksetzen"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 pro Seite"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Nur für einzeilige Layouts (1x2–1x12) verfügbar"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Panels pro Seite aktualisiert"
   }
 }

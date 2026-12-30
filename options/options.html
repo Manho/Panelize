@@ -121,6 +121,51 @@
           </div>
         </div>
 
+        <div class="setting-item" id="panels-per-page-setting-item">
+          <div class="setting-info">
+            <div class="setting-label-row">
+              <label class="setting-label" for="options-panels-per-page-slider" data-i18n="labelPanelsPerPage">Panels per page</label>
+              <span id="options-panels-per-page-layout-badge" class="panels-per-page-layout-badge">1x3</span>
+            </div>
+            <div class="setting-description" id="options-panels-per-page-desc" data-i18n="descPanelsPerPage">
+              Set how many panels fit per screen width in single-row layouts (1x2–1x12). Leave on Auto for default behavior.
+            </div>
+            <div class="setting-description panels-per-page-hint" id="options-panels-per-page-hint" data-i18n="panelsPerPageRowOnlyHint" hidden>
+              Available for single-row layouts (1x2–1x12)
+            </div>
+          </div>
+          <div class="setting-control panels-per-page-control">
+            <div class="panels-per-page-value-row">
+              <span id="options-panels-per-page-value" class="panels-per-page-value" data-i18n="panelsPerPageAuto">Auto</span>
+            </div>
+            <div class="panels-per-page-slider-row">
+              <button
+                type="button"
+                id="options-panels-per-page-reset"
+                class="panels-per-page-auto-btn active"
+                aria-pressed="true"
+                data-i18n="panelsPerPageAuto"
+                data-i18n-title="panelsPerPageResetTitle"
+                data-i18n-aria="panelsPerPageResetTitle"
+                title="Reset to Auto"
+                aria-label="Reset to Auto"
+              >Auto</button>
+              <input
+                type="range"
+                id="options-panels-per-page-slider"
+                class="panels-per-page-slider"
+                min="0"
+                max="3"
+                step="1"
+                value="0"
+                data-i18n-aria="labelPanelsPerPage"
+                aria-label="Panels per page"
+              />
+              <span id="options-panels-per-page-max" class="panels-per-page-scale-max">3</span>
+            </div>
+          </div>
+        </div>
+
         <div class="setting-item">
           <div class="setting-info">
             <div class="setting-label" data-i18n="labelShareWatermark">Show watermark on shared images</div>

@@ -1992,6 +1992,149 @@ body.panel-reordering #panel-selectors .remove-panel {
   color: #999;
 }
 
+/* Layout Modal — Panels per page control */
+#panel-grid[data-panels-per-page] {
+  scroll-padding-inline: 4px;
+}
+
+.layout-per-page-section {
+  padding: 12px 20px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layout-per-page-section.is-disabled {
+  opacity: 0.72;
+}
+
+.layout-per-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.layout-per-page-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.layout-per-page-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.layout-per-page-layout-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-per-page-value {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-per-page-value.is-custom {
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.layout-per-page-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panels-per-page-auto-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 560;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.panels-per-page-auto-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.panels-per-page-auto-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.panels-per-page-auto-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.panels-per-page-auto-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.panels-per-page-slider {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.panels-per-page-slider:disabled {
+  cursor: not-allowed;
+}
+
+.layout-per-page-scale-max {
+  min-width: 18px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-per-page-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
 /* Layout Options */
 .layout-options {
   display: grid;
