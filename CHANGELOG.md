@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.4 - 2026-12-30
+- Add opt-in per-layout **Panels per page** control (`1`–`N` for `1×2`–`1×12` row layouts) in the Layout modal and Settings while keeping `Auto` as the default, with narrow-viewport width floor, smooth manual-drag coexistence, and 10-locale localization (#149, #171; co-authored with `@silencesilme69`).
+- Add drag-to-reorder for top provider chips with an accessible floating drag ghost and improve `#panel-grid` horizontal scrollbar visibility in light and dark themes (#163, #168; co-authored with `@silencesilme69`).
+- Harden custom web provider send-button discovery to prevent misfiring upload/image buttons (e.g. Xiaohongshu Diandian) and load cookie-less, redirect-free same-origin `/favicon.ico` icons for enabled granted custom sites with bundled fallback (#148, #169).
+- Fix `Z.ai (Global)` embedded panel loading when redirected to `https://zchat.z.ai/`, with zero install-time permission prompt changes and partial-grant upgrade grace plus 1-click mirror access in Settings (#147, #170).
+
 ## 2.4.3 - 2026-12-24
 - Add per-panel Copy Chat Link button and top-toolbar Copy All Links button (skipping muted and Custom API panels, localized across all 10 languages, zero new permissions) (#146, #160).
 - Fix Open in new tab to resolve live SPA conversation URLs instead of falling back to provider homepages, and update qwen-cn and chatglm conversation URL recognition rules (#146, #160).
