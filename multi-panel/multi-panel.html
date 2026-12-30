@@ -152,6 +152,41 @@
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
+        <div id="layout-per-page-section" class="layout-per-page-section">
+          <div class="layout-per-page-header">
+            <div class="layout-per-page-title-group">
+              <label for="layout-panels-per-page-slider" class="layout-per-page-label" data-i18n="labelPanelsPerPage">Panels per page</label>
+              <span id="layout-per-page-layout-badge" class="layout-per-page-layout-badge">1x3</span>
+            </div>
+            <span id="layout-panels-per-page-value" class="layout-per-page-value" data-i18n="panelsPerPageAuto">Auto</span>
+          </div>
+          <div class="layout-per-page-slider-row">
+            <button
+              type="button"
+              id="layout-panels-per-page-reset"
+              class="panels-per-page-auto-btn active"
+              aria-pressed="true"
+              data-i18n="panelsPerPageAuto"
+              data-i18n-title="panelsPerPageResetTitle"
+              data-i18n-aria="panelsPerPageResetTitle"
+              title="Reset to Auto"
+              aria-label="Reset to Auto"
+            >Auto</button>
+            <input
+              type="range"
+              id="layout-panels-per-page-slider"
+              class="panels-per-page-slider"
+              min="0"
+              max="3"
+              step="1"
+              value="0"
+              data-i18n-aria="labelPanelsPerPage"
+              aria-label="Panels per page"
+            />
+            <span id="layout-panels-per-page-max" class="layout-per-page-scale-max">3</span>
+          </div>
+          <p id="layout-per-page-hint" class="layout-per-page-hint" data-i18n="panelsPerPageRowOnlyHint" hidden>Available for single-row layouts (1x2–1x12)</p>
+        </div>
         <div class="modal-body">
           <div class="layout-options">
             <button class="layout-option" data-layout="1x1" title="Single Panel">

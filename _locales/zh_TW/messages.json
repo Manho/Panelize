@@ -1305,5 +1305,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "無法複製連結"
+  },
+  "labelPanelsPerPage": {
+    "message": "每頁顯示面板數"
+  },
+  "descPanelsPerPage": {
+    "message": "設定單列版面（1x2–1x12）每畫面完整顯示的面板數；維持自動則沿用預設寬度。"
+  },
+  "panelsPerPageAuto": {
+    "message": "自動"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "重設為自動"
+  },
+  "panelsPerPageValueCount": {
+    "message": "每頁 $1 個"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "僅適用於單列多欄版面（1x2–1x12）"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "每頁顯示面板數已更新"
   }
 }

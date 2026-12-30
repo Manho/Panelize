@@ -1305,5 +1305,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "无法复制链接"
+  },
+  "labelPanelsPerPage": {
+    "message": "每页显示面板数"
+  },
+  "descPanelsPerPage": {
+    "message": "设置单行布局（1x2–1x12）每屏完整显示的面板数；保持自动则沿用默认宽度。"
+  },
+  "panelsPerPageAuto": {
+    "message": "自动"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "恢复为自动"
+  },
+  "panelsPerPageValueCount": {
+    "message": "每页 $1 个"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "仅适用于单行多列布局（1x2–1x12）"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "每页显示面板数已更新"
   }
 }

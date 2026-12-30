@@ -1311,5 +1311,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "링크를 복사하지 못했습니다"
+  },
+  "labelPanelsPerPage": {
+    "message": "화면당 패널 수"
+  },
+  "descPanelsPerPage": {
+    "message": "단일 행 레이아웃(1x2–1x12)에서 화면 너비에 맞춰 표시할 패널 수를 설정합니다. 자동으로 두면 기본 동작을 유지합니다."
+  },
+  "panelsPerPageAuto": {
+    "message": "자동"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "자동으로 재설정"
+  },
+  "panelsPerPageValueCount": {
+    "message": "화면당 $1개"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "단일 행 레이아웃(1x2–1x12)에서만 사용할 수 있습니다"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "화면당 패널 수가 업데이트되었습니다"
   }
 }

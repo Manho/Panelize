@@ -1311,5 +1311,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "No se pudo copiar el enlace"
+  },
+  "labelPanelsPerPage": {
+    "message": "Paneles por página"
+  },
+  "descPanelsPerPage": {
+    "message": "Define cuántos paneles caben por ancho de pantalla en diseños de una fila (1x2–1x12). Déjalo en Automático para el comportamiento predeterminado."
+  },
+  "panelsPerPageAuto": {
+    "message": "Automático"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Restablecer a Automático"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 por página"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Disponible solo para diseños de una fila (1x2–1x12)"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Paneles por página actualizados"
   }
 }

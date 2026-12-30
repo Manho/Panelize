@@ -1311,5 +1311,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "Impossible de copier le lien"
+  },
+  "labelPanelsPerPage": {
+    "message": "Panneaux par page"
+  },
+  "descPanelsPerPage": {
+    "message": "Définit le nombre de panneaux affichés par largeur d'écran dans les dispositions sur une ligne (1x2–1x12). Laissez sur Auto pour le comportement par défaut."
+  },
+  "panelsPerPageAuto": {
+    "message": "Auto"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Réinitialiser sur Auto"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 par page"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Disponible uniquement pour les dispositions sur une ligne (1x2–1x12)"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Nombre de panneaux par page mis à jour"
   }
 }

@@ -7,6 +7,28 @@
  * column is minWidth * weight wide.
  */
 
+import {
+  PANEL_PER_PAGE_STORAGE_KEY,
+  getEffectivePanelsPerPage,
+  getPanelsPerPageForLayout,
+  getPerPageColumnTemplate,
+  getRowLayoutColumns,
+  normalizePanelsPerPage,
+  normalizePanelsPerPageMap,
+  setPanelsPerPageInMap
+} from './panel-per-page.js';
+
+export {
+  PANEL_PER_PAGE_STORAGE_KEY,
+  getEffectivePanelsPerPage,
+  getPanelsPerPageForLayout,
+  getPerPageColumnTemplate,
+  getRowLayoutColumns,
+  normalizePanelsPerPage,
+  normalizePanelsPerPageMap,
+  setPanelsPerPageInMap
+};
+
 export const PANEL_COLUMN_WEIGHTS_KEY = 'panelColumnWeights';
 /** Columns are not dragged narrower than this (or than they already are). */
 export const PANEL_RESIZE_MIN_WIDTH = 200;
@@ -81,14 +103,21 @@ function readGrid(grid) {
   const gap = parseFloat(style.columnGap) || 0;
   const paddingLeft = parseFloat(style.paddingLeft) || 0;
   const paddingRight = parseFloat(style.paddingRight) || 0;
+  const containerWidth = Math.max(0, grid.clientWidth - paddingLeft - paddingRight);
   return {
     widths,
     gap,
     paddingLeft,
+    paddingRight,
+    containerWidth,
     minWidth: parseFloat(style.getPropertyValue('--panel-min-width')) || 0,
     available: grid.clientWidth - paddingLeft - paddingRight - gap * Math.max(0, widths.length - 1),
     scrolls: grid.scrollWidth > grid.clientWidth + 1
   };
+}
+
+function getOpenPanelCount(grid) {
+  return Array.from(grid.children).filter((child) => child.classList?.contains('panel-item')).length;
 }
 
 /**
@@ -96,11 +125,30 @@ function readGrid(grid) {
  *   grid: HTMLElement,
  *   getLayout: () => string,
  *   storage: {get: Function, set: Function},
- *   label: string
+ *   perPageStorage?: {get: Function, set: Function},
+ *   label: string,
+ *   onPerPageChange?: (perPageByLayout: Record<string, number>) => void
  * }} options - Does nothing without a grid.
- * @returns {Promise<void>}
+ * @returns {Promise<{
+ *   refresh: () => void,
+ *   applyLayout: () => void,
+ *   getPanelsPerPage: (layout?: string) => number|null,
+ *   getPanelsPerPageMap: () => Record<string, number>,
+ *   hasCustomWeights: (layout?: string) => boolean,
+ *   previewPanelsPerPage: (value: unknown, layout?: string) => number|null,
+ *   setPanelsPerPage: (value: unknown, layout?: string) => Record<string, number>,
+ *   resetLayoutColumns: (layout?: string) => Record<string, number>,
+ *   syncPanelsPerPageMap: (rawMap: unknown) => void
+ * }|undefined>}
  */
-export async function setupPanelResize({ grid, getLayout, storage, label }) {
+export async function setupPanelResize({
+  grid,
+  getLayout,
+  storage,
+  perPageStorage = storage,
+  label,
+  onPerPageChange
+}) {
   if (!grid) {
     return;
   }
@@ -112,14 +160,30 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     console.warn('[Panel resize] Could not load column widths:', error);
   }
 
+  let perPageByLayout = {};
+  try {
+    const storedPerPage = await perPageStorage.get(PANEL_PER_PAGE_STORAGE_KEY);
+    perPageByLayout = normalizePanelsPerPageMap(storedPerPage?.[PANEL_PER_PAGE_STORAGE_KEY]);
+  } catch (error) {
+    console.warn('[Panel resize] Could not load panels per page:', error);
+  }
+
   const layer = document.createElement('div');
   layer.className = 'panel-resize-handles';
   grid.prepend(layer);
   let drag = null;
+  let perPageDirty = false;
+  let lastAppliedPerPageTemplate = null;
 
-  const save = () => {
+  const saveWeights = () => {
     storage.set({ [PANEL_COLUMN_WEIGHTS_KEY]: weightsByLayout }).catch((error) => {
       console.warn('[Panel resize] Could not save column widths:', error);
+    });
+  };
+
+  const savePerPage = () => {
+    perPageStorage.set({ [PANEL_PER_PAGE_STORAGE_KEY]: perPageByLayout }).catch((error) => {
+      console.warn('[Panel resize] Could not save panels per page:', error);
     });
   };
 
@@ -149,21 +213,88 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
   };
 
   const applyWeights = (weights, minWidth) => {
+    lastAppliedPerPageTemplate = null;
+    delete grid.dataset.panelsPerPage;
     grid.style.gridTemplateColumns = weights ? getColumnTemplate(weights, minWidth) : '';
     renderHandles();
   };
 
+  const buildPerPageTemplateForGrid = (layout, perPage, { gap, containerWidth }) => {
+    const layoutCols = getRowLayoutColumns(layout);
+    if (!layoutCols || perPage === null) {
+      return null;
+    }
+    const openPanels = getOpenPanelCount(grid);
+    const trackCount = openPanels > 0 ? openPanels : layoutCols;
+    const effectivePerPage = getEffectivePanelsPerPage({
+      panelsPerPage: perPage,
+      trackCount,
+      containerWidth,
+      gap,
+      minWidth: PANEL_RESIZE_MIN_WIDTH
+    });
+    return {
+      effectivePerPage,
+      template: getPerPageColumnTemplate({
+        trackCount,
+        effectivePerPage,
+        gap,
+        minWidth: PANEL_RESIZE_MIN_WIDTH
+      })
+    };
+  };
+
   const applyLayout = () => {
+    const layout = getLayout();
     grid.style.gridTemplateColumns = '';
-    const { widths, minWidth } = readGrid(grid);
-    const weights = weightsByLayout[getLayout()];
-    applyWeights(isValidColumnWeights(weights, widths.length) && widths.length > 1 ? weights : null, minWidth);
+    delete grid.dataset.panelsPerPage;
+    lastAppliedPerPageTemplate = null;
+    const gridMetrics = readGrid(grid);
+    const perPage = getPanelsPerPageForLayout(perPageByLayout, layout);
+    if (perPage !== null) {
+      const resolved = buildPerPageTemplateForGrid(layout, perPage, gridMetrics);
+      if (resolved) {
+        lastAppliedPerPageTemplate = resolved.template;
+        grid.dataset.panelsPerPage = String(resolved.effectivePerPage);
+        grid.style.gridTemplateColumns = resolved.template;
+        renderHandles();
+        return;
+      }
+    }
+    const weights = weightsByLayout[layout];
+    applyWeights(
+      isValidColumnWeights(weights, gridMetrics.widths.length) && gridMetrics.widths.length > 1 ? weights : null,
+      gridMetrics.minWidth
+    );
+  };
+
+  const handleGridResize = () => {
+    const layout = getLayout();
+    const perPage = getPanelsPerPageForLayout(perPageByLayout, layout);
+    if (perPage !== null) {
+      const gridMetrics = readGrid(grid);
+      const resolved = buildPerPageTemplateForGrid(layout, perPage, gridMetrics);
+      if (resolved && resolved.template !== lastAppliedPerPageTemplate) {
+        lastAppliedPerPageTemplate = resolved.template;
+        grid.dataset.panelsPerPage = String(resolved.effectivePerPage);
+        grid.style.gridTemplateColumns = resolved.template;
+      }
+    }
+    renderHandles();
   };
 
   const moveEdge = (state, delta) => {
+    if (delta === 0) {
+      return;
+    }
+    const layout = getLayout();
     const widths = resizeColumns(state.widths, state.index, delta, state);
     const weights = getColumnWeights(widths, state.available, state.minWidth);
-    weightsByLayout[getLayout()] = weights;
+    weightsByLayout[layout] = weights;
+    if (layout in perPageByLayout) {
+      perPageByLayout = setPanelsPerPageInMap(perPageByLayout, layout, null);
+      perPageDirty = true;
+    }
     applyWeights(weights, state.minWidth);
   };
 
@@ -175,26 +306,39 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
       return;
     }
     event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
-    drag = { ...startState(handle), handle, startX: event.clientX };
+    handle.setPointerCapture?.(event.pointerId);
+    drag = { ...startState(handle), handle, startX: event.clientX, moved: false };
     handle.classList.add('active');
     document.body.classList.add('panel-resizing');
   });
 
   layer.addEventListener('pointermove', (event) => {
-    if (drag) {
-      moveEdge(drag, event.clientX - drag.startX);
+    if (!drag) {
+      return;
     }
+    const delta = event.clientX - drag.startX;
+    if (delta !== 0) {
+      drag.moved = true;
+    }
+    moveEdge(drag, delta);
   });
 
   const endDrag = () => {
     if (!drag) {
       return;
     }
+    const didMove = drag.moved;
     drag.handle.classList.remove('active');
     drag = null;
     document.body.classList.remove('panel-resizing');
-    save();
+    if (didMove) {
+      saveWeights();
+      if (perPageDirty) {
+        perPageDirty = false;
+        savePerPage();
+        onPerPageChange?.({ ...perPageByLayout });
+      }
+    }
   };
   layer.addEventListener('pointerup', endDrag);
   layer.addEventListener('pointercancel', endDrag);
@@ -204,9 +348,18 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     if (!event.target.closest('.panel-resize-handle')) {
       return;
     }
-    delete weightsByLayout[getLayout()];
+    const layout = getLayout();
+    const hadPerPage = layout in perPageByLayout;
+    delete weightsByLayout[layout];
+    if (hadPerPage) {
+      perPageByLayout = setPanelsPerPageInMap(perPageByLayout, layout, null);
+    }
     applyLayout();
-    save();
+    saveWeights();
+    if (hadPerPage) {
+      savePerPage();
+      onPerPageChange?.({ ...perPageByLayout });
+    }
   });
 
   layer.addEventListener('keydown', (event) => {
@@ -217,11 +370,95 @@ export async function setupPanelResize({ grid, getLayout, storage, label }) {
     }
     event.preventDefault();
     moveEdge(startState(handle), direction * PANEL_RESIZE_KEY_STEP);
-    save();
+    saveWeights();
+    if (perPageDirty) {
+      perPageDirty = false;
+      savePerPage();
+      onPerPageChange?.({ ...perPageByLayout });
+    }
   });
 
-  new MutationObserver(applyLayout).observe(grid, { attributes: true, attributeFilter: ['class'] });
-  new ResizeObserver(renderHandles).observe(grid);
+  const previewPanelsPerPage = (value, layout = getLayout()) => {
+    perPageByLayout = setPanelsPerPageInMap(perPageByLayout, layout, value);
+    if (layout === getLayout()) {
+      applyLayout();
+    }
+    return getPanelsPerPageForLayout(perPageByLayout, layout);
+  };
+
+  const setPanelsPerPage = (value, layout = getLayout()) => {
+    const nextMap = setPanelsPerPageInMap(perPageByLayout, layout, value);
+    const hadWeights = layout in weightsByLayout;
+    perPageByLayout = nextMap;
+    if (hadWeights) {
+      delete weightsByLayout[layout];
+      saveWeights();
+    }
+    if (layout === getLayout()) {
+      applyLayout();
+    }
+    savePerPage();
+    onPerPageChange?.({ ...perPageByLayout });
+    return { ...perPageByLayout };
+  };
+
+  const resetLayoutColumns = (layout = getLayout()) => {
+    const hadWeights = layout in weightsByLayout;
+    const hadPerPage = layout in perPageByLayout;
+    if (hadWeights) {
+      delete weightsByLayout[layout];
+    }
+    if (hadPerPage) {
+      perPageByLayout = setPanelsPerPageInMap(perPageByLayout, layout, null);
+    }
+    if (layout === getLayout()) {
+      applyLayout();
+    }
+    if (hadWeights) {
+      saveWeights();
+    }
+    if (hadPerPage) {
+      savePerPage();
+      onPerPageChange?.({ ...perPageByLayout });
+    }
+    return { ...perPageByLayout };
+  };
+
+  const syncPanelsPerPageMap = (rawMap) => {
+    perPageByLayout = normalizePanelsPerPageMap(rawMap);
+    applyLayout();
+  };
+
+  new MutationObserver((mutations) => {
+    const relevant = mutations.some((mutation) => {
+      if (mutation.type === 'attributes') {
+        return true;
+      }
+      if (mutation.type === 'childList') {
+        const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+        return nodes.some((node) => node !== layer && node.classList?.contains('panel-item'));
+      }
+      return false;
+    });
+    if (relevant) {
+      applyLayout();
+    }
+  }).observe(grid, { attributes: true, attributeFilter: ['class'], childList: true });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(handleGridResize).observe(grid);
+  }
   applyLayout();
-  return { refresh: renderHandles };
+
+  return {
+    refresh: renderHandles,
+    applyLayout,
+    getPanelsPerPage: (layout = getLayout()) => getPanelsPerPageForLayout(perPageByLayout, layout),
+    getPanelsPerPageMap: () => ({ ...perPageByLayout }),
+    hasCustomWeights: (layout = getLayout()) => Boolean(weightsByLayout[layout]),
+    previewPanelsPerPage,
+    setPanelsPerPage,
+    resetLayoutColumns,
+    syncPanelsPerPageMap
+  };
 }

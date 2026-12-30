@@ -1,5 +1,9 @@
 import { DEFAULT_GEMINI_ACCOUNT_INDEX } from './gemini-account.js';
 import { DEFAULT_GOOGLE_PROVIDER_MODE } from './google-mode.js';
+import {
+  PANEL_PER_PAGE_STORAGE_KEY,
+  normalizePanelsPerPageMap
+} from './panel-per-page.js';
 import { normalizeMultiPanelSlots } from './panel-slots.js';
 import { DEFAULT_PROVIDER_IDS } from './provider-defaults.js';
 
@@ -9,6 +13,7 @@ const DEFAULT_SETTINGS = {
   geminiAccountIndex: DEFAULT_GEMINI_ACCOUNT_INDEX,
   providerOrder: null,
   multiPanelSlots: null,
+  [PANEL_PER_PAGE_STORAGE_KEY]: {},
   defaultProvider: 'chatgpt',
   lastSelectedProvider: 'chatgpt',
   rememberLastProvider: true,  // When true, Panelize opens last selected provider; when false, always opens default provider
@@ -169,6 +174,13 @@ export async function importSettings(settings) {
             skipped.push(key);
             errors[key] = 'Invalid multiPanelSlots value';
           }
+        }
+      } else if (key === PANEL_PER_PAGE_STORAGE_KEY) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          imported[key] = normalizePanelsPerPageMap(value);
+        } else {
+          skipped.push(key);
+          errors[key] = 'Invalid panelPerPageByLayout value';
         }
       } else {
         imported[key] = value;

@@ -1311,5 +1311,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "リンクをコピーできませんでした"
+  },
+  "labelPanelsPerPage": {
+    "message": "1画面あたりのパネル数"
+  },
+  "descPanelsPerPage": {
+    "message": "1行レイアウト（1x2〜1x12）で画面幅に収めるパネル数を指定します。「自動」で既定の動作に戻ります。"
+  },
+  "panelsPerPageAuto": {
+    "message": "自動"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "自動にリセット"
+  },
+  "panelsPerPageValueCount": {
+    "message": "1画面 $1 枚"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "1行レイアウト（1x2〜1x12）でのみ利用できます"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "1画面あたりのパネル数を更新しました"
   }
 }

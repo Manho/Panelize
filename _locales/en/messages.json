@@ -1326,5 +1326,26 @@
   },
   "msgCopyLinkFailed": {
     "message": "Couldn't copy the link"
+  },
+  "labelPanelsPerPage": {
+    "message": "Panels per page"
+  },
+  "descPanelsPerPage": {
+    "message": "Set how many panels fit per screen width in single-row layouts (1x2–1x12). Leave on Auto for default behavior."
+  },
+  "panelsPerPageAuto": {
+    "message": "Auto"
+  },
+  "panelsPerPageResetTitle": {
+    "message": "Reset to Auto"
+  },
+  "panelsPerPageValueCount": {
+    "message": "$1 per page"
+  },
+  "panelsPerPageRowOnlyHint": {
+    "message": "Available for single-row layouts (1x2–1x12)"
+  },
+  "msgPanelsPerPageUpdated": {
+    "message": "Panels per page updated"
   }
 }
