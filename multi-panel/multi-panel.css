@@ -586,6 +586,7 @@ body.panel-reordering #panel-selectors .remove-panel {
   width: 18px;
   height: 18px;
   object-fit: contain;
+  border-radius: 3px;
   flex-shrink: 0;
   -webkit-user-drag: none;
   user-select: none;
@@ -1023,6 +1024,8 @@ body.panel-reordering #panel-selectors .remove-panel {
 .panel-header-left img {
   width: 18px;
   height: 18px;
+  object-fit: contain;
+  border-radius: 3px;
   flex-shrink: 0;
 }
 

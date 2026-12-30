@@ -97,7 +97,7 @@ Chrome Web Store and Microsoft Edge Add-ons installs do not perform GitHub updat
 
 ### UI Assets
 
-Panelize ships the Material Symbols icon font inside the extension. Showing its icons makes no network request.
+Panelize ships the Material Symbols icon font inside the extension. Showing its icons makes no network request. For enabled Custom Web AI providers with granted host permission, Panelize fetches only that site's same-origin `/favicon.ico` without cookies, referrer, or redirects (never third-party favicon services) to display its icon.
 
 ---
 
