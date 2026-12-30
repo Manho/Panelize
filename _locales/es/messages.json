@@ -309,6 +309,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "Permitir $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "Permite el acceso a $HOST$ para que las redirecciones regionales se carguen en el panel.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "Atajo de teclado habilitado"
   },

@@ -309,6 +309,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "$HOST$ を許可",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "地域リダイレクト先がパネル内で読み込まれるように $HOST$ へのアクセスを許可します。",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "キーボードショートカットが有効になりました"
   },

@@ -35,9 +35,10 @@ const EXPECTED_REMOVE_HEADERS_ACTION = {
 };
 
 function expectedContentScript(providerId, matchPattern) {
+  const matches = Array.isArray(matchPattern) ? matchPattern : [matchPattern];
   return {
     id: `${providerId}-scripts`,
-    matches: [matchPattern],
+    matches,
     js: [
       'content-scripts/button-finder-utils.js',
       'content-scripts/enter-behavior-utils.js',
@@ -51,15 +52,19 @@ function expectedContentScript(providerId, matchPattern) {
   };
 }
 
-function expectedFrameRule(id, urlFilter) {
+function expectedFrameRule(id, urlFilter, requestDomains = null) {
+  const condition = {
+    urlFilter,
+    resourceTypes: ['sub_frame'],
+  };
+  if (Array.isArray(requestDomains) && requestDomains.length > 0) {
+    condition.requestDomains = [...requestDomains];
+  }
   return {
     id,
     priority: 1,
     action: EXPECTED_REMOVE_HEADERS_ACTION,
-    condition: {
-      urlFilter,
-      resourceTypes: ['sub_frame'],
-    },
+    condition,
   };
 }
 
@@ -80,9 +85,9 @@ const EXPECTED_OPTIONAL_CONFIGS = {
     frameRule: expectedFrameRule(1003, 'https://chatglm.cn/*'),
   },
   'zai-global': {
-    origins: ['https://chat.z.ai/*'],
-    contentScript: expectedContentScript('zai-global', 'https://chat.z.ai/*'),
-    frameRule: expectedFrameRule(1004, 'https://chat.z.ai/*'),
+    origins: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
+    contentScript: expectedContentScript('zai-global', ['https://chat.z.ai/*', 'https://zchat.z.ai/*']),
+    frameRule: expectedFrameRule(1004, '|https://', ['chat.z.ai', 'zchat.z.ai']),
   },
   yuanbao: {
     origins: ['https://yuanbao.tencent.com/*'],

@@ -133,6 +133,33 @@ describe('provider-registry module', () => {
       expect(ruleErrors).toContain('Duplicate frameRule id: 1901');
       expect(() => createProviderRegistry([first, duplicateRule])).toThrow(/Duplicate frameRule id/);
     });
+
+    it('validates and freezes optional frameRule.requestDomains bare hostnames', () => {
+      const valid = makeValidDescriptor({
+        id: 'multi-host-opt',
+        frameRule: {
+          id: 1905,
+          urlFilter: '|https://',
+          requestDomains: ['chat.z.ai', 'zchat.z.ai'],
+        },
+      });
+      expect(validateProviderDescriptor(valid)).toEqual([]);
+      const registry = createProviderRegistry([valid]);
+      expect(Object.isFrozen(registry.get('multi-host-opt').frameRule.requestDomains)).toBe(true);
+      expect(registry.get('multi-host-opt').frameRule.requestDomains).toEqual([
+        'chat.z.ai',
+        'zchat.z.ai',
+      ]);
+
+      for (const badDomains of [[], ['https://chat.z.ai'], ['*.z.ai'], ['chat.z.ai/']]) {
+        const errors = validateProviderDescriptor(
+          makeValidDescriptor({
+            frameRule: { id: 1906, urlFilter: '|https://', requestDomains: badDomains },
+          })
+        );
+        expect(errors, JSON.stringify(badDomains)).not.toEqual([]);
+      }
+    });
   });
 
   describe('createProviderRegistry', () => {

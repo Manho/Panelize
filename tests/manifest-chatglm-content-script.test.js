@@ -23,8 +23,9 @@ describe('manifest ChatGLM permission coverage', () => {
 });
 
 describe('manifest Z.ai Global permission coverage', () => {
-  it('declares Z.ai as an optional host permission', () => {
+  it('declares both Z.ai chat and zchat redirect origins as optional host permissions', () => {
     expect(manifest.optional_host_permissions).toContain('https://chat.z.ai/*');
+    expect(manifest.optional_host_permissions).toContain('https://zchat.z.ai/*');
   });
 
   it('does not add Z.ai to required host permissions', () => {

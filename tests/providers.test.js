@@ -57,7 +57,7 @@ describe('providers module', () => {
         url: 'https://chat.z.ai/',
         icon: '/icons/providers/zhipu.svg',
         iconDark: '/icons/providers/dark/zhipu.svg',
-        optionalOrigins: ['https://chat.z.ai/*'],
+        optionalOrigins: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
       });
       expect(getProviderById('yuanbao')).toMatchObject({
         name: 'Yuanbao',
