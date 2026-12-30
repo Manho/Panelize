@@ -33,6 +33,9 @@
   --warning: #b45309;
   --warning-bg: #fffbeb;
   --warning-border: #fcd34d;
+  --standby: #6d28d9;
+  --standby-bg: #f5f3ff;
+  --standby-border: #ddd6fe;
 
   --line: rgba(26, 26, 26, 0.10);
   --line-strong: rgba(26, 26, 26, 0.17);
@@ -92,6 +95,9 @@
   --warning: #fbbf24;
   --warning-bg: rgba(245, 158, 11, 0.14);
   --warning-border: rgba(251, 191, 36, 0.36);
+  --standby: #c4b5fd;
+  --standby-bg: rgba(139, 92, 246, 0.16);
+  --standby-border: rgba(167, 139, 250, 0.40);
 
   --line: rgba(255, 255, 255, 0.10);
   --line-strong: rgba(255, 255, 255, 0.18);
@@ -138,6 +144,9 @@
     --warning: #fbbf24;
     --warning-bg: rgba(245, 158, 11, 0.14);
     --warning-border: rgba(251, 191, 36, 0.36);
+  --standby: #c4b5fd;
+  --standby-bg: rgba(139, 92, 246, 0.16);
+  --standby-border: rgba(167, 139, 250, 0.40);
 
     --line: rgba(255, 255, 255, 0.10);
     --line-strong: rgba(255, 255, 255, 0.18);
@@ -275,6 +284,45 @@ body {
   letter-spacing: -0.02em;
   color: var(--ink);
   margin-left: 4px;
+}
+
+.completion-progress {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  height: 25px;
+  padding: 0 9px;
+  margin-left: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-muted);
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.completion-progress.is-standby {
+  color: var(--standby);
+  background: var(--standby-bg);
+  border-color: var(--standby-border);
+}
+
+.completion-progress.is-active {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.completion-progress.is-complete {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: var(--success-border);
 }
 
 .toolbar-btn {

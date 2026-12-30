@@ -179,6 +179,14 @@ export const HOST_TO_FRAME_MESSAGES = Object.freeze([
     ]
   }),
   freezeContractEntry({
+    type: 'PANELIZE_PROGRESS_POLL',
+    action: null,
+    direction: 'host-to-frame',
+    payloadFields: ['type', 'context', 'requestId', 'providerId'],
+    senderFiles: ['modules/completion-progress.js'],
+    receiverFiles: ['content-scripts/text-injection-all-providers.js']
+  }),
+  freezeContractEntry({
     type: 'PANELIZE_SNAPSHOT_RESTORE',
     action: null,
     direction: 'host-to-frame',
@@ -235,6 +243,14 @@ export const FRAME_TO_HOST_MESSAGES = Object.freeze([
       'api-panel/api-panel.js'
     ],
     receiverFiles: ['modules/panel-action-results.js', 'multi-panel/multi-panel.js']
+  }),
+  freezeContractEntry({
+    type: 'PANELIZE_PROGRESS_RESULT',
+    action: null,
+    direction: 'frame-to-host',
+    payloadFields: ['type', 'context', 'requestId', 'providerId', 'status', 'signature', 'isGenerating', 'error'],
+    senderFiles: ['content-scripts/text-injection-all-providers.js'],
+    receiverFiles: ['modules/completion-progress.js']
   }),
   freezeContractEntry({
     type: 'PANELIZE_PROVIDER_LOCATION',

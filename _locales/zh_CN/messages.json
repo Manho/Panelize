@@ -1305,5 +1305,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "无法复制链接"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% 待定",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% 进行中",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% 已完成",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "AI 回答完成进度：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "AI 回答完成进度：当前没有可监控的面板"
+  },
+  "completionProgressDetail": {
+    "message": "AI 回答完成进度：$DONE$/$TOTAL$ 个已完成",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "AI 回答完成进度：$DONE$/$TOTAL$ 个已完成，$GENERATING$ 个正在生成",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "AI 回答完成进度：等待发送"
   }
 }

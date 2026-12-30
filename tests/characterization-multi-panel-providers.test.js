@@ -760,7 +760,8 @@ describe('characterization: multi-panel provider predicates, special cases, and 
         })
       );
 
-      expect(handleByProvider.aistudio.calls()).toEqual([
+      const nonProgressCalls = (calls) => calls.filter(([message]) => message?.type !== 'PANELIZE_PROGRESS_POLL');
+      expect(nonProgressCalls(handleByProvider.aistudio.calls())).toEqual([
         [
           { type: 'PANELIZE_RESTORE_USER_FOCUS', context: 'multi-panel' },
           'https://aistudio.google.com',
@@ -804,7 +805,7 @@ describe('characterization: multi-panel provider predicates, special cases, and 
         })
       );
 
-      expect(handleByProvider.claude.calls()).toEqual([]);
+      expect(nonProgressCalls(handleByProvider.claude.calls())).toEqual([]);
     });
   });
 

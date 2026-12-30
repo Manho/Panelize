@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "Impossibile copiare il link"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% In attesa",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% In corso",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% Completato",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "Avanzamento risposte IA: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "Avanzamento risposte IA: nessun pannello da monitorare"
+  },
+  "completionProgressDetail": {
+    "message": "Avanzamento risposte IA: $DONE$/$TOTAL$ completati",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "Avanzamento risposte IA: $DONE$/$TOTAL$ completati, $GENERATING$ in generazione",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "Avanzamento risposte IA: in attesa di invio"
   }
 }

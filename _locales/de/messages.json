@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "Link konnte nicht kopiert werden"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% Ausstehend",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% Läuft",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% Abgeschlossen",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "KI-Antwortfortschritt: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "KI-Antwortfortschritt: keine Panels zur Überwachung"
+  },
+  "completionProgressDetail": {
+    "message": "KI-Antwortfortschritt: $DONE$/$TOTAL$ abgeschlossen",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "KI-Antwortfortschritt: $DONE$/$TOTAL$ abgeschlossen, $GENERATING$ in Arbeit",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "KI-Antwortfortschritt: warten auf Senden"
   }
 }

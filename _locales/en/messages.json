@@ -1326,5 +1326,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "Couldn't copy the link"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% Standby",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% In progress",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% Completed",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "AI completion progress: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "AI completion progress: no panels to monitor"
+  },
+  "completionProgressDetail": {
+    "message": "AI completion progress: $DONE$/$TOTAL$ completed",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "AI completion progress: $DONE$/$TOTAL$ completed, $GENERATING$ generating",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "AI completion progress: waiting to send"
   }
 }

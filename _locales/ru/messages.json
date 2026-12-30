@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "Не удалось скопировать ссылку"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% Ожидание",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% Выполняется",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% Готово",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "Ход ответов ИИ: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "Ход ответов ИИ: нет панелей для отслеживания"
+  },
+  "completionProgressDetail": {
+    "message": "Ход ответов ИИ: $DONE$/$TOTAL$ завершено",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "Ход ответов ИИ: $DONE$/$TOTAL$ завершено, $GENERATING$ генерируется",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "Ход ответов ИИ: ожидание отправки"
   }
 }

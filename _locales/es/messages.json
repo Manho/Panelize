@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "No se pudo copiar el enlace"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% En espera",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% En curso",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% Completado",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "Progreso de respuestas de IA: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "Progreso de respuestas de IA: no hay paneles que supervisar"
+  },
+  "completionProgressDetail": {
+    "message": "Progreso de respuestas de IA: $DONE$/$TOTAL$ completadas",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "Progreso de respuestas de IA: $DONE$/$TOTAL$ completadas, $GENERATING$ generando",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "Progreso de respuestas de IA: esperando envío"
   }
 }

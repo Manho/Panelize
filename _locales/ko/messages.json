@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "링크를 복사하지 못했습니다"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% 대기",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% 진행 중",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% 완료",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "AI 응답 진행률: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "AI 응답 진행률: 모니터링할 패널이 없습니다"
+  },
+  "completionProgressDetail": {
+    "message": "AI 응답 진행률: $DONE$/$TOTAL$ 완료",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "AI 응답 진행률: $DONE$/$TOTAL$ 완료, $GENERATING$ 생성 중",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "AI 응답 진행률: 전송 대기 중"
   }
 }

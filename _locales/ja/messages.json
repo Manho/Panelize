@@ -1311,5 +1311,68 @@
   },
   "msgCopyLinkFailed": {
     "message": "リンクをコピーできませんでした"
+  },
+  "completionProgressStandby": {
+    "message": "$PERCENT$% 待機中",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressActive": {
+    "message": "$PERCENT$% 進行中",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressComplete": {
+    "message": "$PERCENT$% 完了",
+    "placeholders": {
+      "percent": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressTitle": {
+    "message": "AI回答の進捗：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "completionProgressNoPanels": {
+    "message": "AI回答の進捗：監視するパネルがありません"
+  },
+  "completionProgressDetail": {
+    "message": "AI回答の進捗：$DONE$/$TOTAL$ 完了",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "completionProgressDetailGenerating": {
+    "message": "AI回答の進捗：$DONE$/$TOTAL$ 完了、$GENERATING$ 生成中",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "generating": {
+        "content": "$3"
+      }
+    }
+  },
+  "completionProgressWaiting": {
+    "message": "AI回答の進捗：送信待ち"
   }
 }
