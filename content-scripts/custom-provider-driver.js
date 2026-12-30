@@ -57,10 +57,18 @@
   const USER_INTERACTION_TRACKING_TIMEOUT_MS = 15000;
 
   const NEGATIVE_BUTTON_RE =
-    /\b(stop|cancel|abort|attach|attachment|upload|file|image|img|photo|picture|pic|gallery|album|camera|paperclip|clip|voice|audio|mic|microphone|record|dictat\w*|emoji|sticker|gif|plus|add|clear|reset|delete|remove|copy|regenerate|retry|edit|new[\s_-]*chat|history|sidebar|menu|more|popover|dropdown|settings|profile|login|sign[\s_-]*in|sign[\s_-]*up|register|logout|model|provider|search|web|think|reason|tool|expand|collapse|close|import|export|share|download|feedback|like|dislike|favorite|bookmark|collect|pin|scroll)\b|上传|图片|照片|相册|图库|本地图片|附件|文件|文档|拍照|相机|摄像头|语音|麦克风|录音|表情|添加|新建|更多|菜单|设置|停止|终止|取消|清空|清除|删除|移除|复制|重新生成|重试|编辑|新对话|历史|侧边栏|登录|注册|退出|模型|联网|搜索|思考|工具|展开|收起|关闭|收藏|点赞|アップロード|画像|写真|添付|ファイル|カメラ|音声|マイク|録音|絵文字|追加|メニュー|その他|設定|停止|キャンセル|削除|クリア|コピー|再生成|업로드|이미지|사진|첨부|파일|카메라|음성|마이크|녹음|이모지|추가|메뉴|더보기|설정|중지|취소|삭제|지우기|복사|재생성/i;
+    /\b(stop|cancel|abort|attach|attachment|upload|file|image|img|photo|picture|pic|gallery|album|camera|paperclip|clip|voice|audio|mic|microphone|record|dictat\w*|emoji|sticker|gif|plus|add|clear|reset|delete|remove|copy|regenerate|retry|edit|new[\s_-]*chat|history|sidebar|menu|more|popover|dropdown|settings|profile|login|sign[\s_-]*in|sign[\s_-]*up|register|logout|model|provider|search|web|think|reason|tool|expand|collapse|close|import|export|share|download|feedback|like|dislike|favorite|bookmark|collect|pin|scroll|help|hint|shortcut|options?)\b|上传|图片|照片|相册|图库|本地图片|附件|文件|文档|拍照|相机|摄像头|语音|麦克风|录音|表情|添加|新建|更多|菜单|设置|停止|终止|取消|清空|清除|删除|移除|复制|重新生成|重试|编辑|新对话|历史|侧边栏|登录|注册|退出|模型|联网|搜索|思考|工具|展开|收起|关闭|收藏|点赞|反馈|帮助|提示|选项|アップロード|画像|写真|添付|ファイル|カメラ|音声|マイク|録音|絵文字|追加|メニュー|その他|設定|停止|キャンセル|削除|クリア|コピー|再生成|업로드|이미지|사진|첨부|파일|카메라|음성|마이크|녹음|이모지|추가|메뉴|더보기|설정|중지|취소|삭제|지우기|복사|재생성/i;
+
+  // Strict class-name-only negative patterns that avoid false positives on CSS utility classes
+  // such as Tailwind's `bg-clip-padding`, `overflow-clip`, `pin-*`, `scroll-*`, etc.
+  const NEGATIVE_CLASS_RE =
+    /(?:^|[\s_-])(upload|attach|attachment|file[\s_-]*(?:input|upload|picker|btn|button)|image[\s_-]*(?:upload|picker|btn|button)|photo[\s_-]*(?:upload|picker|btn|button)|paperclip|microphone|voice[\s_-]*(?:mode|input|btn|button)|dictat\w*|emoji[\s_-]*(?:picker|btn|button)|stop[\s_-]*(?:generating|btn|button)|cancel[\s_-]*(?:btn|button)|abort[\s_-]*(?:btn|button)|regenerate|new[\s_-]*chat|dropdown|popover|plus[\s_-]*(?:btn|button)|add[\s_-]*(?:btn|button|file|image|attachment))(?:$|[\s_-])/i;
 
   const NEGATIVE_LABEL_OVERRIDE_RE =
-    /\b(stop|cancel|abort|upload|attach|attachment|image|photo|picture|file|camera|mic|microphone|voice|record|paperclip)\b|停止|终止|取消|上传|图片|照片|本地图片|附件|文件|拍照|语音|麦克风|アップロード|画像|写真|添付|ファイル|停止|キャンセル|업로드|이미지|사진|첨부|파일|중지|취소/i;
+    /\b(stop|cancel|abort|upload|attach|attachment|image|photo|picture|file|camera|mic|microphone|voice|record|paperclip|feedback|options?)\b|停止|终止|取消|上传|图片|照片|本地图片|附件|文件|拍照|语音|麦克风|反馈|选项|アップロード|画像|写真|添付|ファイル|停止|キャンセル|업로드|이미지|사진|첨부|파일|중지|취소/i;
+
+  const NON_BUTTON_HINT_OR_LINK_RE =
+    /\b(feedback|help|hint|shortcut|hotkey|press|enter|return|shift|ctrl|cmd|meta|tip|guide|learn|docs?|info|options?|dropdown|menu)\b|反馈|帮助|提示|快捷键|按\s*enter|回车|选项|菜单/i;
 
   const NEGATIVE_SYMBOL_TEXT_RE =
     /^(?:\+|＋|⋯|\.{3}|•••|📎|📷|🖼\uFE0F?|🎤|🎙\uFE0F?|😊|🙂|✖|×|✕)$/;
@@ -68,8 +76,8 @@
   const POSITIVE_SEND_RE =
     /\b(send|submit|run|ask|chat[\s_-]*submit|send[\s_-]*message|submit[\s_-]*button|send[\s_-]*button|send[\s_-]*prompt|send[\s_-]*btn|submit[\s_-]*btn)\b|发送|提交|送信|보내기|전송/i;
 
-  const STRONG_NON_BUTTON_SEND_RE =
-    /\b(send|submit)[\s_-]*(btn|button|wrapper|icon|action|message|prompt)?\b|发送|提交|送信|보내기|전송/i;
+  const STRONG_NON_BUTTON_SEND_ATTR_RE =
+    /\b(send|submit)[\s_-]*(btn|button|wrapper|icon|action|trigger|control|message|prompt)\b|^(?:send|submit|发送|提交|送信|보내기|전송)$/i;
 
   const POSITIVE_SEND_ICON_RE =
     /\b(paper[\s_-]*plane|send[\s_-]*icon|submit[\s_-]*icon|arrow[\s_-]*(up|top|upward)|up[\s_-]*arrow)\b/i;
@@ -1160,7 +1168,7 @@
     return (typeof el.getAttribute === 'function' ? el.getAttribute('class') : '') || '';
   }
 
-  function getButtonDescriptorText(btn) {
+  function getButtonSemanticText(btn) {
     const rawText = (btn.textContent || '').trim();
     return [
       btn.id || '',
@@ -1173,10 +1181,48 @@
       btn.getAttribute('mattooltip') || '',
       btn.getAttribute('data-tooltip') || '',
       rawText.length <= 80 ? rawText : '',
-      getElementClassName(btn),
     ]
       .join(' ')
       .trim();
+  }
+
+  function getNonButtonAttributeDescriptorText(el) {
+    return [
+      el.id || '',
+      el.getAttribute('name') || '',
+      el.getAttribute('data-testid') || '',
+      el.getAttribute('data-test-id') || '',
+      el.getAttribute('data-action') || '',
+      el.getAttribute('aria-label') || '',
+      el.getAttribute('title') || '',
+      el.getAttribute('mattooltip') || '',
+      el.getAttribute('data-tooltip') || '',
+      getElementClassName(el),
+    ]
+      .join(' ')
+      .trim();
+  }
+
+  function getButtonDescriptorText(btn) {
+    return [getButtonSemanticText(btn), getElementClassName(btn)].filter(Boolean).join(' ').trim();
+  }
+
+  function isAnchorOrInsideAnchor(el) {
+    if (!el) return false;
+    if (el.tagName === 'A') return true;
+    return typeof el.closest === 'function' && Boolean(el.closest('a[href]'));
+  }
+
+  function hasExplicitPositiveSendSemantics(btn) {
+    if (!btn) return false;
+    if (
+      (btn.tagName === 'BUTTON' || btn.tagName === 'INPUT') &&
+      (btn.getAttribute('type') || '').toLowerCase() === 'submit'
+    ) {
+      return true;
+    }
+    const semanticText = normalizeMatchText(getButtonSemanticText(btn));
+    return POSITIVE_SEND_RE.test(semanticText);
   }
 
   function getButtonIconDescriptorText(btn) {
@@ -1215,8 +1261,7 @@
         node.getAttribute('data-testid') || '',
         node.getAttribute('aria-label') || '',
         node.getAttribute('title') || '',
-        tag === 'svg' ? (node.id || '') : '',
-        tag === 'svg' || tag === 'i' ? cls : ''
+        tag === 'svg' ? (node.id || '') : ''
       );
       if (tag === 'span' && /\bmaterial-(?:symbols|icons)/i.test(cls)) {
         const glyphText = (node.textContent || '').trim();
@@ -1226,6 +1271,27 @@
       }
     }
     return parts.filter(Boolean).join(' ').trim();
+  }
+
+  function isFileInputAssociatedWithLabel(fileInput, container) {
+    if (!fileInput) return false;
+    if (typeof fileInput.closest === 'function' && fileInput.closest('label')) {
+      return true;
+    }
+    if (fileInput.id) {
+      const root =
+        typeof fileInput.getRootNode === 'function' ? fileInput.getRootNode() : document;
+      const scope = container || root || document;
+      if (scope && typeof scope.querySelector === 'function') {
+        const labels = scope.querySelectorAll('label[for]');
+        for (let i = 0; i < labels.length; i += 1) {
+          if (labels[i].getAttribute('for') === fileInput.id) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   function isFileUploadAssociatedControl(btn, composer = null) {
@@ -1252,24 +1318,34 @@
         }
       }
     }
+    // Explicit send buttons (type="submit", send aria-label/title/testid/text) must not be
+    // rejected solely because a hidden <input type="file"> shares the same toolbar row.
+    if (hasExplicitPositiveSendSemantics(btn)) {
+      return false;
+    }
     const parent = btn.parentElement;
     if (
       parent &&
       parent !== document.body &&
       parent !== document.documentElement &&
-      (!composer || !parent.contains(composer)) &&
-      parent.querySelector('input[type="file"]')
+      (!composer || !parent.contains(composer))
     ) {
-      const siblingButtons = parent.querySelectorAll('button, [role="button"]');
-      if (siblingButtons.length === 1) {
-        return true;
+      const siblingFileInputs = parent.querySelectorAll('input[type="file"]');
+      if (siblingFileInputs.length > 0) {
+        const hasUnlabeledFileInput = Array.from(siblingFileInputs).some(
+          (inp) => !isFileInputAssociatedWithLabel(inp, parent)
+        );
+        const siblingButtons = parent.querySelectorAll('button, [role="button"]');
+        if (hasUnlabeledFileInput && siblingButtons.length === 1) {
+          return true;
+        }
       }
     }
     return false;
   }
 
   function isNegativeActionButton(btn, composer = null) {
-    if (!btn) return true;
+    if (!btn || isAnchorOrInsideAnchor(btn)) return true;
     if (isFileUploadAssociatedControl(btn, composer)) {
       return true;
     }
@@ -1284,7 +1360,7 @@
     if (NEGATIVE_SYMBOL_TEXT_RE.test(rawText)) {
       return true;
     }
-    // Avoid stop/cancel/upload buttons even if class name includes "send-button".
+    // Avoid stop/cancel/upload/feedback/options buttons even if class name includes "send-button".
     const labelOnly = normalizeMatchText(
       [
         btn.getAttribute('aria-label') || '',
@@ -1297,10 +1373,15 @@
     if (NEGATIVE_LABEL_OVERRIDE_RE.test(labelOnly)) {
       return true;
     }
-    const desc = normalizeMatchText(getButtonDescriptorText(btn));
+    const semanticText = normalizeMatchText(getButtonSemanticText(btn));
     const iconDesc = normalizeMatchText(getButtonIconDescriptorText(btn));
-    const combined = `${desc} ${iconDesc}`.trim();
-    if (NEGATIVE_BUTTON_RE.test(combined) && !POSITIVE_SEND_RE.test(desc)) {
+    const semanticAndIcon = `${semanticText} ${iconDesc}`.trim();
+    const hasPositiveSemantic = POSITIVE_SEND_RE.test(semanticText);
+    if (NEGATIVE_BUTTON_RE.test(semanticAndIcon) && !hasPositiveSemantic) {
+      return true;
+    }
+    const className = getElementClassName(btn);
+    if (className && NEGATIVE_CLASS_RE.test(className) && !hasPositiveSemantic) {
       return true;
     }
     return false;
@@ -1310,6 +1391,33 @@
     if (!el || !isVisible(el)) return false;
     const rect = el.getBoundingClientRect();
     return rect.width >= 16 && rect.width <= 160 && rect.height >= 14 && rect.height <= 88;
+  }
+
+  function hasPendingDisabledPrimarySendButton(composer, scopes) {
+    for (let i = 0; i < scopes.length; i += 1) {
+      const scopeNode = scopes[i].node;
+      const submitBtns = querySelectorAllDeep('button[type="submit"], input[type="submit"]', scopeNode);
+      for (let j = 0; j < submitBtns.length; j += 1) {
+        const btn = submitBtns[j];
+        if (btn.contains(composer) || !isVisible(btn)) continue;
+        if (!isButtonEnabled(btn, scopeNode, composer) && !isNegativeActionButton(btn, composer)) {
+          return true;
+        }
+      }
+      const buttons = querySelectorAllDeep('button, [role="button"]', scopeNode);
+      for (let j = 0; j < buttons.length; j += 1) {
+        const btn = buttons[j];
+        if (btn.contains(composer) || !isVisible(btn)) continue;
+        if (isButtonEnabled(btn, scopeNode, composer) || isNegativeActionButton(btn, composer)) {
+          continue;
+        }
+        const normalizedDesc = normalizeMatchText(getButtonDescriptorText(btn));
+        if (POSITIVE_SEND_RE.test(normalizedDesc)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function collectComposerScopes(composer) {
@@ -1383,17 +1491,31 @@
       }
     }
 
+    // Never let Pass 3/4 preempt a real Pass 1/2 send <button> that is waiting to enable.
+    if (hasPendingDisabledPrimarySendButton(composer, scopes)) {
+      return null;
+    }
+
     // Pass 3: Compact non-<button> submit controls (e.g. <div class="submit-button-wrapper">)
-    // with explicit send/submit semantics. Prefer the innermost matched element so an outer
-    // wrapper never bypasses an inner disabled state.
+    // identified strictly by explicit send/submit attributes (never plain hint text, never links,
+    // and never elements nested inside a <button>, [role="button"], <label>, or <a href>).
     for (let i = 0; i < scopes.length; i += 1) {
       if (scopes[i].rect.height > 240 && scopes[i].node.tagName !== 'FORM') continue;
       const scopeNode = scopes[i].node;
-      const nonButtonCandidates = querySelectorAllDeep('div, span, a', scopeNode).filter((el) => {
+      const nonButtonCandidates = querySelectorAllDeep('div, span', scopeNode).filter((el) => {
         if (el === composer || el.contains(composer) || composer.contains(el)) return false;
+        if (
+          typeof el.closest === 'function' &&
+          el.closest('button, [role="button"], label, a[href]')
+        ) {
+          return false;
+        }
         if (!isCompactButtonSizedElement(el)) return false;
-        const normalizedDesc = normalizeMatchText(getButtonDescriptorText(el));
-        return STRONG_NON_BUTTON_SEND_RE.test(normalizedDesc);
+        const attrDesc = normalizeMatchText(getNonButtonAttributeDescriptorText(el));
+        if (!attrDesc || !STRONG_NON_BUTTON_SEND_ATTR_RE.test(attrDesc)) return false;
+        const rawText = normalizeMatchText((el.textContent || '').trim());
+        if (NON_BUTTON_HINT_OR_LINK_RE.test(`${attrDesc} ${rawText}`)) return false;
+        return true;
       });
       const innermost = nonButtonCandidates.filter(
         (el) => !nonButtonCandidates.some((other) => other !== el && el.contains(other))
@@ -1465,9 +1587,9 @@
         return true;
       }
 
-      const deadline = Date.now() + 90;
+      const deadline = Date.now() + 380;
       while (Date.now() < deadline) {
-        await sleep(30);
+        await sleep(25);
         if (formSubmitted || !composer.isConnected) {
           return true;
         }

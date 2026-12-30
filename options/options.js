@@ -3250,7 +3250,7 @@ function createProviderListItemElement(
   iconImg.setAttribute('height', '24');
   if (isCustom && descriptor?.customKind !== 'api') {
     void applyCustomProviderFavicon(iconImg, provider, {
-      allowed: hasAccess,
+      allowed: isEnabled,
       getFallbackSrc: () => getProviderIcon(provider)
     });
   } else {

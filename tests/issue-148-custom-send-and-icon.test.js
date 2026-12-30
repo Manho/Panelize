@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_ORIGIN } from './helpers/multi-panel-messages.js';
 import {
+  CUSTOM_PROVIDERS_STORAGE_KEY,
   CUSTOM_PROVIDER_ICON,
   CUSTOM_PROVIDER_ICON_DARK,
   toCustomProviderDescriptor,
@@ -407,31 +408,36 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
     }
   });
 
-  it('succeeds via Enter fallback when composer handles Enter key (preventDefault / clears input) with no send button', async () => {
-    const env = createDriverEnvironment({ url: 'https://enter-only.example/chat' });
+  it('P1-1: never clicks hint spans ("Press Enter to send", "按 Enter 发送") or <a href> feedback links, and falls back to Enter', async () => {
+    const env = createDriverEnvironment({ url: 'https://hints.example/chat' });
     try {
       env.document.body.innerHTML = `
         <div id="composer-bar">
           <textarea id="composer"></textarea>
-          <button class="ai-input-action-btn" type="button">
-            <svg width="20" height="20"><use href="#addM"></use></svg>
-          </button>
+          <span id="en-hint" class="shortcut-hint">Press Enter to send</span>
+          <span id="zh-hint" class="send-hint">按 Enter 发送</span>
+          <a id="feedback-link" href="/feedback" class="send-feedback">Send feedback</a>
         </div>
       `;
-      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 90 });
+      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 100 });
       const composer = setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
-      const uploadBtn = setLayoutRect(env.document.querySelector('.ai-input-action-btn'), { left: 520, width: 32, height: 32 });
+      const enHint = setLayoutRect(env.document.getElementById('en-hint'), { left: 20, top: 536, width: 120, height: 20 });
+      const zhHint = setLayoutRect(env.document.getElementById('zh-hint'), { left: 160, top: 536, width: 100, height: 20 });
+      const feedbackLink = setLayoutRect(env.document.getElementById('feedback-link'), { left: 280, top: 536, width: 100, height: 20 });
 
-      let uploadClicks = 0;
-      uploadBtn.addEventListener('click', () => {
-        uploadClicks += 1;
-      });
-
-      let submittedText = null;
-      composer.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && !ev.shiftKey) {
+      const rogueClicks = [];
+      for (const el of [enHint, zhHint, feedbackLink]) {
+        el.addEventListener('click', (ev) => {
           ev.preventDefault();
-          submittedText = composer.value;
+          rogueClicks.push(el.id);
+        });
+      }
+
+      let enterSubmitted = false;
+      composer.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          enterSubmitted = true;
           composer.value = '';
         }
       });
@@ -441,20 +447,273 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
         type: 'INJECT_TEXT',
         context: 'multi-panel',
         providerId: CUSTOM_PROVIDER_ID,
-        requestId: 'req-enter-works',
+        requestId: 'req-p1-1-hints',
         action: 'submit',
-        text: 'Submit with Enter',
+        text: 'Do not click hints',
         autoSubmit: true,
       });
 
-      await vi.waitFor(() => expect(findActionResult(env, 'req-enter-works')).toBeDefined(), {
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p1-1-hints')).toBeDefined(), {
         timeout: 3000,
         interval: 30,
       });
 
-      expect(uploadClicks).toBe(0);
-      expect(submittedText).toBe('Submit with Enter');
-      expect(findActionResult(env, 'req-enter-works')).toEqual(
+      expect(rogueClicks).toEqual([]);
+      expect(enterSubmitted).toBe(true);
+      expect(findActionResult(env, 'req-p1-1-hints')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('P1-1: Pass 3 does NOT preempt a Pass 1/2 Send <button> that starts disabled and enables 200ms after input', async () => {
+    const env = createDriverEnvironment({ url: 'https://delayed-send.example/chat' });
+    try {
+      env.document.body.innerHTML = `
+        <div id="composer-bar">
+          <textarea id="composer"></textarea>
+          <span id="hint-span">Press Enter to send</span>
+          <div id="fake-wrapper" class="send-button-wrapper"></div>
+          <button id="real-submit-btn" type="submit" disabled>Send</button>
+        </div>
+      `;
+      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 100 });
+      const composer = setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
+      const hintSpan = setLayoutRect(env.document.getElementById('hint-span'), { left: 20, top: 536, width: 120, height: 20 });
+      const fakeWrapper = setLayoutRect(env.document.getElementById('fake-wrapper'), { left: 540, top: 530, width: 32, height: 32 });
+      const realBtn = setLayoutRect(env.document.getElementById('real-submit-btn'), { left: 600, top: 530, width: 64, height: 32 });
+
+      composer.addEventListener('input', () => {
+        setTimeout(() => {
+          realBtn.disabled = false;
+        }, 200);
+      });
+
+      const clicked = [];
+      for (const el of [hintSpan, fakeWrapper, realBtn]) {
+        el.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          clicked.push(el.id);
+        });
+      }
+
+      env.evaluateDriver();
+      env.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-p1-1-delayed',
+        action: 'submit',
+        text: 'Wait for real button',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p1-1-delayed')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicked).toEqual(['real-submit-btn']);
+      expect(findActionResult(env, 'req-p1-1-delayed')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('P1-2: Pass 3 never clicks a span/div nested inside a negative <button> (Stop generating or Send options menu)', async () => {
+    const env = createDriverEnvironment({ url: 'https://nested-span.example/chat' });
+    try {
+      env.document.body.innerHTML = `
+        <div id="composer-bar">
+          <textarea id="composer"></textarea>
+          <button id="stop-btn" type="button" aria-label="Stop generating">
+            <span id="stop-inner-icon" class="send-icon"></span>
+          </button>
+          <button id="menu-btn" type="button" aria-haspopup="menu">
+            <span id="menu-inner-span" class="send-button">Send options</span>
+          </button>
+        </div>
+      `;
+      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 100 });
+      const composer = setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
+      const stopBtn = setLayoutRect(env.document.getElementById('stop-btn'), { left: 530, width: 36, height: 32 });
+      setLayoutRect(env.document.getElementById('stop-inner-icon'), { left: 538, width: 20, height: 20 });
+      const menuBtn = setLayoutRect(env.document.getElementById('menu-btn'), { left: 580, width: 96, height: 32 });
+      setLayoutRect(env.document.getElementById('menu-inner-span'), { left: 584, width: 88, height: 24 });
+
+      const clicked = [];
+      stopBtn.addEventListener('click', () => clicked.push('stop-btn'));
+      menuBtn.addEventListener('click', () => clicked.push('menu-btn'));
+
+      env.evaluateDriver();
+      env.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-p1-2-nested',
+        action: 'submit',
+        text: 'Never click stop or menu',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p1-2-nested')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicked).toEqual([]);
+      expect(composer.value).toBe('Never click stop or menu');
+      expect(findActionResult(env, 'req-p1-2-nested')).toEqual(
+        expect.objectContaining({ status: 'failed', reason: 'control-not-found' })
+      );
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('P1-3: clicks real Send button sharing a row with a hidden <input type="file"> + <label> upload trigger', async () => {
+    const env = createDriverEnvironment({ url: 'https://shared-row.example/chat' });
+    try {
+      env.document.body.innerHTML = `
+        <div id="composer-bar">
+          <textarea id="composer"></textarea>
+          <div id="actions-row">
+            <label id="upload-label" for="hidden-file">Upload</label>
+            <input id="hidden-file" type="file" hidden />
+            <button id="real-send-btn" type="submit" aria-label="Send message">Send</button>
+          </div>
+        </div>
+      `;
+      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
+      setLayoutRect(env.document.getElementById('actions-row'), { left: 20, top: 530, width: 660, height: 40 });
+      setLayoutRect(env.document.getElementById('upload-label'), { left: 24, top: 534, width: 60, height: 32 });
+      const sendBtn = setLayoutRect(env.document.getElementById('real-send-btn'), { left: 600, top: 534, width: 64, height: 32 });
+
+      let sendClicks = 0;
+      sendBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        sendClicks += 1;
+      });
+
+      env.evaluateDriver();
+      env.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-p1-3-shared-row',
+        action: 'submit',
+        text: 'Send alongside label file input',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p1-3-shared-row')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(sendClicks).toBe(1);
+      expect(findActionResult(env, 'req-p1-3-shared-row')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('P1-3: clicks icon-only type="submit" button with Tailwind utility classes bg-clip-padding / overflow-clip', async () => {
+    const env = createDriverEnvironment({ url: 'https://tailwind-submit.example/chat' });
+    try {
+      env.document.body.innerHTML = `
+        <form id="chat-form">
+          <textarea id="composer"></textarea>
+          <button
+            id="tw-submit-btn"
+            type="submit"
+            class="inline-flex items-center justify-center rounded-full bg-clip-padding overflow-clip"
+          >
+            <svg width="16" height="16"><path d="M2 8h12"/></svg>
+          </button>
+        </form>
+      `;
+      setLayoutRect(env.document.getElementById('chat-form'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
+      const submitBtn = setLayoutRect(env.document.getElementById('tw-submit-btn'), { left: 600, top: 520, width: 36, height: 36 });
+
+      let submitClicks = 0;
+      submitBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        submitClicks += 1;
+      });
+
+      env.evaluateDriver();
+      env.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-p1-3-tailwind',
+        action: 'submit',
+        text: 'Tailwind bg-clip-padding submit',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p1-3-tailwind')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(submitClicks).toBe(1);
+      expect(findActionResult(env, 'req-p1-3-tailwind')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env.close();
+    }
+  });
+
+  it('P2-1: succeeds via Enter fallback when composer clears asynchronously 200ms after Enter without preventDefault()', async () => {
+    const env = createDriverEnvironment({ url: 'https://async-enter.example/chat' });
+    try {
+      env.document.body.innerHTML = `
+        <div id="composer-bar">
+          <textarea id="composer"></textarea>
+        </div>
+      `;
+      setLayoutRect(env.document.getElementById('composer-bar'), { top: 480, width: 700, height: 90 });
+      const composer = setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
+
+      let submittedText = null;
+      composer.addEventListener('keyup', (ev) => {
+        if (ev.key === 'Enter') {
+          setTimeout(() => {
+            submittedText = composer.value;
+            composer.value = '';
+          }, 200);
+        }
+      });
+
+      env.evaluateDriver();
+      env.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-p2-1-async-enter',
+        action: 'submit',
+        text: 'Async 200ms Enter clear',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env, 'req-p2-1-async-enter')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(submittedText).toBe('Async 200ms Enter clear');
+      expect(findActionResult(env, 'req-p2-1-async-enter')).toEqual(
         expect.objectContaining({
           action: 'submit',
           status: 'succeeded',
@@ -466,17 +725,17 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
   });
 });
 
-describe('Issue #148 regression: zero-telemetry custom provider favicon + clean fallback', () => {
+describe('Issue #148 regression: P1-4 zero-telemetry cookie-less redirect-free favicon + disabled provider guard', () => {
   afterEach(() => {
     clearCustomProviderFaviconCache();
     setCustomProviderDescriptors([]);
+    vi.restoreAllMocks();
   });
 
-  function createFakeImageCtor({ outcome = 'load', width = 32, height = 32, probes = [] } = {}) {
+  function createFakeImageCtor({ outcome = 'load', width = 32, height = 32 } = {}) {
     return class FakeImage {
       constructor() {
         this._listeners = new Map();
-        this.referrerPolicy = '';
         this.naturalWidth = width;
         this.naturalHeight = height;
       }
@@ -487,7 +746,6 @@ describe('Issue #148 regression: zero-telemetry custom provider favicon + clean 
 
       set src(value) {
         this._src = value;
-        probes.push({ src: value, referrerPolicy: this.referrerPolicy });
         queueMicrotask(() => {
           const handler = this._listeners.get(outcome);
           if (handler) handler();
@@ -522,14 +780,12 @@ describe('Issue #148 regression: zero-telemetry custom provider favicon + clean 
 
     const webFavicon = getCustomProviderFaviconUrl(webDescriptor);
     expect(webFavicon).toBe('https://www.xiaohongshu.com/favicon.ico');
-    // Zero telemetry: must never point to Google/DuckDuckGo/third-party favicon proxies
     expect(webFavicon).not.toMatch(/google\.com|gstatic\.com|duckduckgo\.com/i);
-
     expect(getCustomProviderFaviconUrl(apiDescriptor)).toBeNull();
     expect(getCustomProviderFaviconUrl('chatgpt')).toBeNull();
   });
 
-  it('upgrades custom web provider icon to same-origin favicon when probe succeeds and reverts cleanly if runtime img error fires', async () => {
+  it('fetches with credentials: omit, redirect: error, referrerPolicy: no-referrer, uses Blob Object URL, and revokes on error/cleanup', async () => {
     const webDescriptor = toCustomProviderDescriptor({
       id: 'custom-3333333333',
       name: '小红书点点AI',
@@ -539,86 +795,210 @@ describe('Issue #148 regression: zero-telemetry custom provider favicon + clean 
     });
     setCustomProviderDescriptors([webDescriptor]);
 
-    const probes = [];
+    const createUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:chrome-extension://test/favicon-1');
+    const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      type: 'basic',
+      redirected: false,
+      url: 'https://www.xiaohongshu.com/favicon.ico',
+      headers: { get: (h) => (h.toLowerCase() === 'content-type' ? 'image/x-icon' : null) },
+      blob: async () => new Blob([new Uint8Array([0, 0, 1, 0])], { type: 'image/x-icon' }),
+    });
+
     const img = document.createElement('img');
     img.dataset.providerId = webDescriptor.id;
     img.setAttribute('src', CUSTOM_PROVIDER_ICON);
 
     const upgraded = await applyCustomProviderFavicon(img, webDescriptor, {
       getFallbackSrc: () => CUSTOM_PROVIDER_ICON_DARK,
-      ImageCtor: createFakeImageCtor({ outcome: 'load', width: 32, height: 32, probes }),
+      fetchImpl: fetchMock,
+      ImageCtor: createFakeImageCtor({ outcome: 'load', width: 32, height: 32 }),
     });
 
     expect(upgraded).toBe(true);
-    expect(probes).toEqual([
-      { src: 'https://www.xiaohongshu.com/favicon.ico', referrerPolicy: 'no-referrer' },
-    ]);
-    expect(img.getAttribute('src')).toBe('https://www.xiaohongshu.com/favicon.ico');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledOpts] = fetchMock.mock.calls[0];
+    expect(calledUrl).toBe('https://www.xiaohongshu.com/favicon.ico');
+    expect(calledOpts).toEqual(
+      expect.objectContaining({
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+      })
+    );
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+    expect(img.getAttribute('src')).toBe('blob:chrome-extension://test/favicon-1');
+    expect(img.dataset.faviconSourceUrl).toBe('https://www.xiaohongshu.com/favicon.ico');
     expect(img.dataset.faviconLoaded).toBe('true');
-    expect(img.style.display).not.toBe('none');
 
-    // Runtime error on the <img> itself must revert cleanly to fallback icon (never blank/hidden)
+    // Runtime error on <img> revokes Object URL and reverts cleanly to fallback icon
     img.dispatchEvent(new Event('error'));
+    expect(revokeUrlSpy).toHaveBeenCalledWith('blob:chrome-extension://test/favicon-1');
     expect(img.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON_DARK);
     expect(img.dataset.faviconLoaded).toBeUndefined();
     expect(img.style.display).not.toBe('none');
   });
 
-  it('keeps bundled fallback icon visible when same-origin favicon fails (404 / 0x0) or when origin is ungranted', async () => {
-    const brokenDescriptor = toCustomProviderDescriptor({
+  it('rejects redirects, HTML responses, and 0x0 images and keeps bundled fallback icon visible', async () => {
+    const redirectDescriptor = toCustomProviderDescriptor({
       id: 'custom-4444444444',
-      name: 'Broken Icon AI',
-      url: 'https://broken-favicon.example/chat',
+      name: 'Redirect AI',
+      url: 'https://redirect.example/chat',
       frameRuleId: 10003,
       createdAt: 1700000000003,
     });
-    const zeroDimDescriptor = toCustomProviderDescriptor({
+    const htmlDescriptor = toCustomProviderDescriptor({
       id: 'custom-5555555555',
-      name: 'Zero Dim AI',
-      url: 'https://zero-dim.example/chat',
+      name: 'HTML Favicon AI',
+      url: 'https://html-favicon.example/chat',
       frameRuleId: 10004,
       createdAt: 1700000000004,
     });
-    setCustomProviderDescriptors([brokenDescriptor, zeroDimDescriptor]);
-
-    // 1. 404 / network error keeps fallback icon visible
-    const brokenProbes = [];
-    const brokenImg = document.createElement('img');
-    brokenImg.dataset.providerId = brokenDescriptor.id;
-    brokenImg.setAttribute('src', CUSTOM_PROVIDER_ICON);
-
-    const brokenResult = await applyCustomProviderFavicon(brokenImg, brokenDescriptor, {
-      ImageCtor: createFakeImageCtor({ outcome: 'error', probes: brokenProbes }),
+    const zeroDimDescriptor = toCustomProviderDescriptor({
+      id: 'custom-6666666666',
+      name: 'Zero Dim AI',
+      url: 'https://zero-dim.example/chat',
+      frameRuleId: 10005,
+      createdAt: 1700000000005,
     });
-    expect(brokenResult).toBe(false);
-    expect(brokenImg.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON);
-    expect(brokenImg.style.display).not.toBe('none');
+    setCustomProviderDescriptors([redirectDescriptor, htmlDescriptor, zeroDimDescriptor]);
 
-    // 2. 0x0 image is rejected and keeps fallback icon visible
+    // 1. Redirect error (TypeError thrown by fetch when redirect: 'error')
+    const redirectImg = document.createElement('img');
+    redirectImg.dataset.providerId = redirectDescriptor.id;
+    redirectImg.setAttribute('src', CUSTOM_PROVIDER_ICON);
+    const redirectOk = await applyCustomProviderFavicon(redirectImg, redirectDescriptor, {
+      fetchImpl: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+    });
+    expect(redirectOk).toBe(false);
+    expect(redirectImg.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON);
+    expect(redirectImg.style.display).not.toBe('none');
+
+    // 2. HTML 200 fallback page returned instead of image
+    const htmlImg = document.createElement('img');
+    htmlImg.dataset.providerId = htmlDescriptor.id;
+    htmlImg.setAttribute('src', CUSTOM_PROVIDER_ICON);
+    const htmlOk = await applyCustomProviderFavicon(htmlImg, htmlDescriptor, {
+      fetchImpl: vi.fn().mockResolvedValue({
+        ok: true,
+        type: 'basic',
+        redirected: false,
+        url: 'https://html-favicon.example/favicon.ico',
+        headers: { get: () => 'text/html; charset=utf-8' },
+        blob: async () => new Blob(['<html></html>'], { type: 'text/html' }),
+      }),
+    });
+    expect(htmlOk).toBe(false);
+    expect(htmlImg.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON);
+
+    // 3. 0x0 image blob is rejected and its Object URL is immediately revoked
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:chrome-extension://test/zero-dim');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const zeroImg = document.createElement('img');
     zeroImg.dataset.providerId = zeroDimDescriptor.id;
     zeroImg.setAttribute('src', CUSTOM_PROVIDER_ICON_DARK);
-
-    const zeroResult = await applyCustomProviderFavicon(zeroImg, zeroDimDescriptor, {
+    const zeroOk = await applyCustomProviderFavicon(zeroImg, zeroDimDescriptor, {
+      fetchImpl: vi.fn().mockResolvedValue({
+        ok: true,
+        type: 'basic',
+        redirected: false,
+        url: 'https://zero-dim.example/favicon.ico',
+        headers: { get: () => 'image/png' },
+        blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+      }),
       ImageCtor: createFakeImageCtor({ outcome: 'load', width: 0, height: 0 }),
     });
-    expect(zeroResult).toBe(false);
+    expect(zeroOk).toBe(false);
+    expect(revokeSpy).toHaveBeenCalledWith('blob:chrome-extension://test/zero-dim');
     expect(zeroImg.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON_DARK);
-    expect(zeroImg.style.display).not.toBe('none');
+  });
 
-    // 3. Ungranted custom origin makes zero network probes
-    const ungrantedProbes = [];
-    const ungrantedImg = document.createElement('img');
-    ungrantedImg.dataset.providerId = brokenDescriptor.id;
-    ungrantedImg.setAttribute('src', CUSTOM_PROVIDER_ICON);
+  it('skips fetching /favicon.ico for disabled custom web providers in Options even when host permission is granted', async () => {
+    vi.resetModules();
+    const enMessages = JSON.parse(readFileSync(resolve(process.cwd(), '_locales/en/messages.json'), 'utf8'));
+    const optionsHtml = readFileSync(resolve(process.cwd(), 'options/options.html'), 'utf8');
+    const bodyMatch = optionsHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    document.body.innerHTML = bodyMatch[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
 
-    clearCustomProviderFaviconCache();
-    const ungrantedResult = await applyCustomProviderFavicon(ungrantedImg, brokenDescriptor, {
-      allowed: false,
-      ImageCtor: createFakeImageCtor({ outcome: 'load', probes: ungrantedProbes }),
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('messages.json')) {
+        return { ok: true, json: async () => enMessages };
+      }
+      return {
+        ok: true,
+        type: 'basic',
+        redirected: false,
+        url: String(url),
+        headers: { get: () => 'image/x-icon' },
+        blob: async () => new Blob([new Uint8Array([0, 0, 1, 0])], { type: 'image/x-icon' }),
+      };
     });
-    expect(ungrantedResult).toBe(false);
-    expect(ungrantedProbes).toEqual([]);
-    expect(ungrantedImg.getAttribute('src')).toBe(CUSTOM_PROVIDER_ICON);
+
+    const disabledRecord = {
+      id: 'custom-7777777777',
+      name: 'Disabled Custom AI',
+      url: 'https://disabled-site.example/chat',
+      frameRuleId: 10007,
+      createdAt: 1700000000007,
+    };
+
+    const savedChrome = globalThis.chrome;
+    globalThis.chrome = {
+      ...savedChrome,
+      storage: {
+        local: {
+          get: vi.fn().mockResolvedValue({ [CUSTOM_PROVIDERS_STORAGE_KEY]: [disabledRecord] }),
+          set: vi.fn().mockResolvedValue(undefined),
+        },
+        sync: {
+          get: vi.fn().mockResolvedValue({
+            theme: 'light',
+            language: 'en',
+            enabledProviders: ['chatgpt'], // custom-7777777777 is DISABLED
+            providerOrder: ['chatgpt', disabledRecord.id],
+            googleProviderMode: 'ai',
+          }),
+          set: vi.fn().mockResolvedValue(undefined),
+        },
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+      permissions: {
+        contains: vi.fn().mockResolvedValue(true), // host permission IS granted
+        request: vi.fn().mockResolvedValue(true),
+        remove: vi.fn().mockResolvedValue(true),
+        onAdded: { addListener: vi.fn(), removeListener: vi.fn() },
+        onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+      runtime: {
+        ...savedChrome.runtime,
+        sendMessage: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+
+    try {
+      const { loadCustomProviders } = await import('../modules/custom-providers.js');
+      await loadCustomProviders();
+      const optionsMod = await import('../options/options.js');
+      await optionsMod.renderProviderList();
+
+      const disabledRow = document.querySelector(
+        `#provider-list .provider-item[data-provider-id="${disabledRecord.id}"]`
+      );
+      expect(disabledRow).not.toBeNull();
+      expect(disabledRow.querySelector('.provider-icon img').getAttribute('src')).toBe(
+        CUSTOM_PROVIDER_ICON
+      );
+      // Zero favicon fetches for disabled custom providers!
+      const faviconCalls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).includes('disabled-site.example/favicon.ico')
+      );
+      expect(faviconCalls).toEqual([]);
+    } finally {
+      globalThis.chrome = savedChrome;
+    }
   });
 });

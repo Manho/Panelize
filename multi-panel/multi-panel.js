@@ -3564,6 +3564,7 @@ async function switchPanelProvider(panelId, newProviderId) {
   const headerName = headerLeft.querySelector('.panel-provider-name');
   const headerRight = panelEl.querySelector('.panel-header-right');
   delete headerIcon.dataset.faviconLoaded;
+  delete headerIcon.dataset.faviconSourceUrl;
   headerIcon.setAttribute('src', getThemeAwareProviderIcon(provider));
   headerIcon.dataset.providerId = provider.id;
   headerIcon.setAttribute('alt', provider.name);
