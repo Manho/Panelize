@@ -70,6 +70,29 @@ describe('getColumnWeights', () => {
   it('works for layouts without a minimum', () => {
     expect(getColumnWeights([300, 500], 800, 0)).toEqual([0.75, 1.25]);
   });
+
+  it('round-trips pixel widths when scrolling even if available/columns > minWidth (P1-1)', () => {
+    const cases = [
+      // 1x2 K=1 at 1280px (available 1268, minWidth 400)
+      { widths: [1288, 1272], available: 1268, minWidth: 400 },
+      // 1x3 K=2 at 1280px (available 1264, minWidth 400)
+      { widths: [650, 634, 634], available: 1264, minWidth: 400 },
+      // 1x4 K=2 at 1920px (available 1900, minWidth 400)
+      { widths: [970, 954, 954, 954], available: 1900, minWidth: 400 },
+      // 1x5 K=2 at 2560px (available 2536, minWidth 400)
+      { widths: [1290, 1274, 1274, 1274, 1274], available: 2536, minWidth: 400 }
+    ];
+
+    for (const { widths, available, minWidth } of cases) {
+      const weights = getColumnWeights(widths, available, minWidth);
+      const template = getColumnTemplate(weights, minWidth);
+      const renderedMins = [...template.matchAll(/minmax\(([\d.]+)px,/g)].map((m) => Number(m[1]));
+      expect(renderedMins).toHaveLength(widths.length);
+      renderedMins.forEach((px, index) => {
+        expect(Math.abs(px - widths[index])).toBeLessThanOrEqual(0.1);
+      });
+    }
+  });
 });
 
 describe('getColumnTemplate', () => {
@@ -370,6 +393,109 @@ describe('setupPanelResize per-page state machine', () => {
       expect(controller.getPanelsPerPage('1x5')).toBeNull();
       expect(syncData[PANEL_PER_PAGE_STORAGE_KEY]).toEqual({ '1x12': 4 });
       expect(mock.grid.style.gridTemplateColumns).toBe('');
+    } finally {
+      mock.cleanup();
+    }
+  });
+
+  it('preserves dragged weights when open panels < layout columns across applyLayout/reload (P1-2)', async () => {
+    const mock = createMockGrid({
+      layout: '1x5',
+      panelCount: 3,
+      clientWidth: 1280,
+      scrollWidth: 1918,
+      columnWidths: [634, 634, 634]
+    });
+    const localData = {};
+    const syncData = { [PANEL_PER_PAGE_STORAGE_KEY]: { '1x5': 2 } };
+    const storage = {
+      get: vi.fn(async () => ({ ...localData })),
+      set: vi.fn(async (patch) => Object.assign(localData, patch))
+    };
+    const perPageStorage = {
+      get: vi.fn(async () => ({ ...syncData })),
+      set: vi.fn(async (patch) => Object.assign(syncData, patch))
+    };
+
+    try {
+      const controller = await setupPanelResize({
+        grid: mock.grid,
+        getLayout: () => '1x5',
+        storage,
+        perPageStorage,
+        label: 'Resize'
+      });
+
+      const firstHandle = mock.grid.querySelector('.panel-resize-handle');
+      firstHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 640, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointermove', { clientX: 730, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+
+      expect(localData[PANEL_COLUMN_WEIGHTS_KEY]['1x5']).toHaveLength(3);
+      expect(syncData[PANEL_PER_PAGE_STORAGE_KEY]).toEqual({});
+
+      // Simulate reload/maximize-restore where CSS .layout-1x5 initially reports 5 tracks while 3 panels are open.
+      mock.setComputedWidths([400, 400, 400, 400, 400]);
+      controller.applyLayout();
+      expect(mock.grid.style.gridTemplateColumns).toBe(
+        'minmax(724px, 1.81fr) minmax(634px, 1.585fr) minmax(634px, 1.585fr)'
+      );
+      expect(controller.hasCustomWeights('1x5')).toBe(true);
+
+      // Live syncing weights cleared from Options restores default CSS layout.
+      controller.syncColumnWeightsMap({});
+      expect(controller.hasCustomWeights('1x5')).toBe(false);
+      expect(mock.grid.style.gridTemplateColumns).toBe('');
+    } finally {
+      mock.cleanup();
+    }
+  });
+
+  it('restores exact start widths when dragging +40px then back to delta 0, while no-op click keeps per-page (P2-1)', async () => {
+    const mock = createMockGrid({
+      layout: '1x3',
+      panelCount: 3,
+      clientWidth: 1280,
+      scrollWidth: 1280,
+      columnWidths: [421, 421, 421]
+    });
+    const localData = {};
+    const syncData = { [PANEL_PER_PAGE_STORAGE_KEY]: { '1x3': 2 } };
+    const storage = {
+      get: vi.fn(async () => ({ ...localData })),
+      set: vi.fn(async (patch) => Object.assign(localData, patch))
+    };
+    const perPageStorage = {
+      get: vi.fn(async () => ({ ...syncData })),
+      set: vi.fn(async (patch) => Object.assign(syncData, patch))
+    };
+
+    try {
+      const controller = await setupPanelResize({
+        grid: mock.grid,
+        getLayout: () => '1x3',
+        storage,
+        perPageStorage,
+        label: 'Resize'
+      });
+
+      const firstHandle = mock.grid.querySelector('.panel-resize-handle');
+      // Zero-movement pointerdown + pointermove(delta=0) + pointerup does NOT exit per-page mode.
+      firstHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 500, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointermove', { clientX: 500, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      expect(controller.getPanelsPerPage('1x3')).toBe(2);
+      expect(storage.set).not.toHaveBeenCalled();
+
+      // Switch to Auto mode and drag +40px then back to exact start (delta=0).
+      controller.setPanelsPerPage(null, '1x3');
+      firstHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 500, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointermove', { clientX: 540, bubbles: true }));
+      expect(mock.grid.style.gridTemplateColumns).not.toBe('minmax(399.68px, 0.9992fr) minmax(399.68px, 0.9992fr) minmax(399.68px, 0.9992fr)');
+      firstHandle.dispatchEvent(new MouseEvent('pointermove', { clientX: 500, bubbles: true }));
+      firstHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+
+      expect(localData[PANEL_COLUMN_WEIGHTS_KEY]['1x3']).toEqual([0.9992, 0.9992, 0.9992]);
     } finally {
       mock.cleanup();
     }

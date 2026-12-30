@@ -59,6 +59,7 @@ import {
   setPanelsPerPageInMap,
   sliderValueToPanelsPerPage
 } from '../modules/panel-per-page.js';
+import { PANEL_COLUMN_WEIGHTS_KEY } from '../modules/panel-resize.js';
 import {
   DEFAULT_GOOGLE_PROVIDER_MODE,
   GOOGLE_PROVIDER_MODE_AI,
@@ -87,6 +88,7 @@ import {
 const DEFAULT_ENABLED_PROVIDERS = DEFAULT_PROVIDER_IDS;
 let currentOptionsLayout = '1x3';
 let currentPanelsPerPageByLayout = {};
+let currentColumnWeightsByLayout = {};
 
 export const CUSTOM_PROVIDER_GUIDE_URL =
   'https://panelize.dev/guides/add-custom-ai-and-api/';
@@ -3082,11 +3084,29 @@ function renderOptionsPanelsPerPageState(previewValue) {
   valueEl.classList.toggle('is-custom', Boolean(supported && effectiveValue !== null));
 
   if (resetBtn) {
-    const isAuto = !supported || effectiveValue === null;
+    const hasCustomWeights = Boolean(currentColumnWeightsByLayout[currentOptionsLayout]);
+    const isCleanAuto = !supported || (effectiveValue === null && !hasCustomWeights);
     resetBtn.disabled = !supported;
-    resetBtn.classList.toggle('active', Boolean(supported && isAuto));
-    resetBtn.setAttribute('aria-pressed', supported && isAuto ? 'true' : 'false');
+    resetBtn.classList.toggle('active', Boolean(supported && isCleanAuto));
+    resetBtn.setAttribute('aria-pressed', supported && isCleanAuto ? 'true' : 'false');
   }
+}
+
+async function clearColumnWeightsForLayout(layout) {
+  if (!(layout in currentColumnWeightsByLayout)) {
+    return false;
+  }
+  const nextWeights = { ...currentColumnWeightsByLayout };
+  delete nextWeights[layout];
+  currentColumnWeightsByLayout = nextWeights;
+  if (typeof chrome !== 'undefined' && chrome.storage?.local?.set) {
+    try {
+      await chrome.storage.local.set({ [PANEL_COLUMN_WEIGHTS_KEY]: nextWeights });
+    } catch (error) {
+      console.warn('Could not clear column weights for layout:', error);
+    }
+  }
+  return true;
 }
 
 function syncOptionsPanelsPerPageControl() {
@@ -3155,6 +3175,17 @@ async function loadSettings() {
 
   // Panels per page map (per-layout, synced with multi-panel Layout modal)
   currentPanelsPerPageByLayout = normalizePanelsPerPageMap(settings[PANEL_PER_PAGE_STORAGE_KEY]);
+  if (typeof chrome !== 'undefined' && chrome.storage?.local?.get) {
+    try {
+      const localStored = await chrome.storage.local.get(PANEL_COLUMN_WEIGHTS_KEY);
+      const rawWeights = localStored?.[PANEL_COLUMN_WEIGHTS_KEY];
+      currentColumnWeightsByLayout = rawWeights && typeof rawWeights === 'object' && !Array.isArray(rawWeights)
+        ? { ...rawWeights }
+        : {};
+    } catch {
+      currentColumnWeightsByLayout = {};
+    }
+  }
   syncOptionsPanelsPerPageControl();
 
   refreshAutoSizedSelects();
@@ -3602,6 +3633,14 @@ function setupStorageChangeListener() {
       );
       syncOptionsPanelsPerPageControl();
     }
+
+    if (areaName === 'local' && PANEL_COLUMN_WEIGHTS_KEY in changes) {
+      const rawWeights = changes[PANEL_COLUMN_WEIGHTS_KEY]?.newValue;
+      currentColumnWeightsByLayout = rawWeights && typeof rawWeights === 'object' && !Array.isArray(rawWeights)
+        ? { ...rawWeights }
+        : {};
+      syncOptionsPanelsPerPageControl();
+    }
   };
   chrome.storage.onChanged.addListener(boundStorageChangeListener);
 }
@@ -4040,13 +4079,19 @@ function setupEventListeners() {
     });
 
     panelsPerPageSlider.addEventListener('change', async () => {
+      const prevValue = getPanelsPerPageForLayout(currentPanelsPerPageByLayout, currentOptionsLayout);
       const committedValue = sliderValueToPanelsPerPage(panelsPerPageSlider.value, currentOptionsLayout);
+      if (committedValue === prevValue) {
+        syncOptionsPanelsPerPageControl();
+        return;
+      }
       currentPanelsPerPageByLayout = setPanelsPerPageInMap(
         currentPanelsPerPageByLayout,
         currentOptionsLayout,
         committedValue
       );
       await saveSetting(PANEL_PER_PAGE_STORAGE_KEY, currentPanelsPerPageByLayout);
+      await clearColumnWeightsForLayout(currentOptionsLayout);
       syncOptionsPanelsPerPageControl();
       showStatus('success', t('msgPanelsPerPageUpdated'));
     });
@@ -4054,12 +4099,23 @@ function setupEventListeners() {
 
   if (panelsPerPageResetBtn) {
     panelsPerPageResetBtn.addEventListener('click', async () => {
-      currentPanelsPerPageByLayout = setPanelsPerPageInMap(
-        currentPanelsPerPageByLayout,
-        currentOptionsLayout,
-        null
-      );
-      await saveSetting(PANEL_PER_PAGE_STORAGE_KEY, currentPanelsPerPageByLayout);
+      const hadPerPage = getPanelsPerPageForLayout(currentPanelsPerPageByLayout, currentOptionsLayout) !== null;
+      const hadWeights = currentOptionsLayout in currentColumnWeightsByLayout;
+      if (!hadPerPage && !hadWeights) {
+        syncOptionsPanelsPerPageControl();
+        return;
+      }
+      if (hadPerPage) {
+        currentPanelsPerPageByLayout = setPanelsPerPageInMap(
+          currentPanelsPerPageByLayout,
+          currentOptionsLayout,
+          null
+        );
+        await saveSetting(PANEL_PER_PAGE_STORAGE_KEY, currentPanelsPerPageByLayout);
+      }
+      if (hadWeights) {
+        await clearColumnWeightsForLayout(currentOptionsLayout);
+      }
       syncOptionsPanelsPerPageControl();
       showStatus('success', t('msgPanelsPerPageUpdated'));
     });

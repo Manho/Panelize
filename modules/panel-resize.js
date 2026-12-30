@@ -47,7 +47,9 @@ const sum = (values) => values.reduce((total, value) => total + value, 0);
  * @returns {number[]}
  */
 export function getColumnWeights(widths, available, minWidth) {
-  const base = Math.max(minWidth, available / widths.length);
+  const total = sum(widths);
+  const scrolls = minWidth > 0 && total > available + 1;
+  const base = scrolls ? minWidth : Math.max(minWidth, available / widths.length);
   return widths.map((width) => round(width / base, 4));
 }
 
@@ -138,7 +140,8 @@ function getOpenPanelCount(grid) {
  *   previewPanelsPerPage: (value: unknown, layout?: string) => number|null,
  *   setPanelsPerPage: (value: unknown, layout?: string) => Record<string, number>,
  *   resetLayoutColumns: (layout?: string) => Record<string, number>,
- *   syncPanelsPerPageMap: (rawMap: unknown) => void
+ *   syncPanelsPerPageMap: (rawMap: unknown) => void,
+ *   syncColumnWeightsMap: (rawMap: unknown) => void
  * }|undefined>}
  */
 export async function setupPanelResize({
@@ -262,10 +265,14 @@ export async function setupPanelResize({
       }
     }
     const weights = weightsByLayout[layout];
-    applyWeights(
-      isValidColumnWeights(weights, gridMetrics.widths.length) && gridMetrics.widths.length > 1 ? weights : null,
-      gridMetrics.minWidth
+    const openPanels = getOpenPanelCount(grid);
+    const layoutCols = getRowLayoutColumns(layout);
+    const hasFullWeights = isValidColumnWeights(weights, gridMetrics.widths.length)
+      && gridMetrics.widths.length > 1;
+    const hasPartialRowWeights = Boolean(
+      layoutCols && openPanels > 1 && openPanels < layoutCols && isValidColumnWeights(weights, openPanels)
     );
+    applyWeights(hasFullWeights || hasPartialRowWeights ? weights : null, gridMetrics.minWidth);
   };
 
   const handleGridResize = () => {
@@ -284,9 +291,6 @@ export async function setupPanelResize({
   };
 
   const moveEdge = (state, delta) => {
-    if (delta === 0) {
-      return;
-    }
     const layout = getLayout();
     const widths = resizeColumns(state.widths, state.index, delta, state);
     const weights = getColumnWeights(widths, state.available, state.minWidth);
@@ -317,7 +321,10 @@ export async function setupPanelResize({
       return;
     }
     const delta = event.clientX - drag.startX;
-    if (delta !== 0) {
+    if (!drag.moved) {
+      if (delta === 0) {
+        return;
+      }
       drag.moved = true;
     }
     moveEdge(drag, delta);
@@ -429,6 +436,13 @@ export async function setupPanelResize({
     applyLayout();
   };
 
+  const syncColumnWeightsMap = (rawMap) => {
+    weightsByLayout = rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)
+      ? { ...rawMap }
+      : {};
+    applyLayout();
+  };
+
   new MutationObserver((mutations) => {
     const relevant = mutations.some((mutation) => {
       if (mutation.type === 'attributes') {
@@ -459,6 +473,7 @@ export async function setupPanelResize({
     previewPanelsPerPage,
     setPanelsPerPage,
     resetLayoutColumns,
-    syncPanelsPerPageMap
+    syncPanelsPerPageMap,
+    syncColumnWeightsMap
   };
 }
