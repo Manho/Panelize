@@ -1,5 +1,6 @@
 // T050-T064: Settings Page Implementation
 import { listProviders, getProviderIcon } from '../modules/providers.js';
+import { applyCustomProviderFavicon } from '../modules/custom-provider-favicon.js';
 import {
   getCompanionCookiePermissionOrigins,
   getProviderCompanionCookieOrigins,
@@ -3267,12 +3268,20 @@ function createProviderListItemElement(
   const iconWrapper = document.createElement('div');
   iconWrapper.className = 'provider-icon';
   const iconImg = document.createElement('img');
-  // Inline onerror handlers are blocked by the extension CSP.
-  hideIconOnLoadError(iconImg);
+  iconImg.dataset.providerId = provider.id;
   iconImg.setAttribute('src', getProviderIcon(provider));
   iconImg.setAttribute('alt', provider.name);
   iconImg.setAttribute('width', '24');
   iconImg.setAttribute('height', '24');
+  if (isCustom && descriptor?.customKind !== 'api') {
+    void applyCustomProviderFavicon(iconImg, provider, {
+      allowed: isEnabled,
+      getFallbackSrc: () => getProviderIcon(provider)
+    });
+  } else {
+    // Inline onerror handlers are blocked by the extension CSP.
+    hideIconOnLoadError(iconImg);
+  }
   iconWrapper.appendChild(iconImg);
 
   const nameSpan = document.createElement('span');

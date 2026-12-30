@@ -423,7 +423,95 @@ body {
 }
 
 .panel-selector.is-dragging {
+  opacity: 0.3;
+  border-style: dashed;
+  border-color: var(--accent-border);
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+
+.panel-selector-drag-ghost {
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 2px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--r-pill);
+  background: var(--surface-elevated);
+  font-size: 12.5px;
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
+  opacity: 0.96;
+  pointer-events: none;
+  user-select: none;
+  --ghost-dx: 0px;
+  --ghost-dy: 0px;
+  transform: translate(var(--ghost-dx), var(--ghost-dy));
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel-selector-drag-ghost {
+    transform: translate(var(--ghost-dx), var(--ghost-dy)) scale(1.04);
+  }
+}
+
+.panel-selector-drag-ghost.is-muted {
+  border-style: dashed;
+  border-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--surface-elevated);
+  color: var(--ink-3);
+}
+
+.panel-selector-drag-ghost.is-muted .provider-icon {
   opacity: 0.55;
+  filter: grayscale(0.6);
+}
+
+.panel-selector-drag-ghost.is-muted .panel-selector-name {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.panel-selector-drag-ghost-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 8px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.panel-selector-drag-ghost .provider-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.panel-selector-drag-ghost-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--ink-4);
+  font-size: 14px;
+}
+
+.panel-selector-drag-ghost-remove .material-symbols-outlined {
+  font-size: 14px;
 }
 
 body.panel-reordering #panel-selectors .panel-selector,
@@ -498,6 +586,7 @@ body.panel-reordering #panel-selectors .remove-panel {
   width: 18px;
   height: 18px;
   object-fit: contain;
+  border-radius: 3px;
   flex-shrink: 0;
   -webkit-user-drag: none;
   user-select: none;
@@ -552,8 +641,37 @@ body.panel-reordering #panel-selectors .remove-panel {
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
+  --grid-scrollbar-thumb: color-mix(in srgb, var(--accent) 35%, var(--ink-4));
+  --grid-scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 62%, var(--ink-3));
+  --grid-scrollbar-track: var(--paper);
   scrollbar-width: thin;
+  scrollbar-color: var(--grid-scrollbar-thumb) var(--grid-scrollbar-track);
   position: relative;
+}
+
+@supports not (scrollbar-color: auto) {
+  #panel-grid {
+    scrollbar-width: auto;
+  }
+
+  #panel-grid::-webkit-scrollbar {
+    height: 9px;
+    width: 9px;
+  }
+
+  #panel-grid::-webkit-scrollbar-track {
+    background: var(--grid-scrollbar-track);
+  }
+
+  #panel-grid::-webkit-scrollbar-thumb {
+    background: var(--grid-scrollbar-thumb);
+    border-radius: var(--r-pill);
+    border: 2px solid var(--grid-scrollbar-track);
+  }
+
+  #panel-grid::-webkit-scrollbar-thumb:hover {
+    background: var(--grid-scrollbar-thumb-hover);
+  }
 }
 
 /* Single-Panel Maximize Overlay (zero-reload architecture: siblings stay mounted) */
@@ -906,6 +1024,8 @@ body.panel-reordering #panel-selectors .remove-panel {
 .panel-header-left img {
   width: 18px;
   height: 18px;
+  object-fit: contain;
+  border-radius: 3px;
   flex-shrink: 0;
 }
 
@@ -2114,7 +2234,6 @@ body.panel-reordering #panel-selectors .remove-panel {
 
 [data-theme="dark"] #panel-grid {
   background: var(--paper-2);
-  scrollbar-color: var(--line-strong) var(--paper);
 }
 
 [data-theme="dark"] .panel-header-left .panel-origin-badge,
@@ -3095,7 +3214,8 @@ html.snapshot-hide-cursor *::after {
     display: none;
   }
 
-  .panel-selector-toggle {
+  .panel-selector-toggle,
+  .panel-selector-drag-ghost-toggle {
     padding: 2px 5px 2px 6px;
     gap: 4px;
     font-size: 12px;
