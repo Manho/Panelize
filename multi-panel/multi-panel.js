@@ -33,6 +33,7 @@ import {
   loadCustomProviders,
   subscribeCustomProvidersChanged
 } from '../modules/custom-providers.js';
+import { applyCustomProviderFavicon } from '../modules/custom-provider-favicon.js';
 import { createCustomApiHostBridge } from '../modules/custom-api-bridge.js';
 import { createCustomSwRecoveryController } from '../modules/custom-sw-recovery.js';
 import { DEFAULT_PROVIDER_IDS } from '../modules/provider-defaults.js';
@@ -299,6 +300,7 @@ function getLocalizedText(key, fallback, substitutions = null) {
 
 function refreshThemeAwareProviderIcons() {
   document.querySelectorAll('img[data-provider-id]').forEach((img) => {
+    if (img.dataset.faviconLoaded === 'true') return;
     const provider = getProviderById(img.dataset.providerId);
     if (!provider) return;
     img.src = getThemeAwareProviderIcon(provider);
@@ -662,6 +664,9 @@ function createProviderIconImage(provider, className = '') {
     img.className = className;
   }
   img.dataset.providerId = provider.id;
+  void applyCustomProviderFavicon(img, provider, {
+    getFallbackSrc: () => getThemeAwareProviderIcon(getProviderById(img.dataset.providerId) || provider)
+  });
   return img;
 }
 
@@ -3558,9 +3563,13 @@ async function switchPanelProvider(panelId, newProviderId) {
   const headerIcon = headerLeft.querySelector('img');
   const headerName = headerLeft.querySelector('.panel-provider-name');
   const headerRight = panelEl.querySelector('.panel-header-right');
+  delete headerIcon.dataset.faviconLoaded;
   headerIcon.setAttribute('src', getThemeAwareProviderIcon(provider));
   headerIcon.dataset.providerId = provider.id;
   headerIcon.setAttribute('alt', provider.name);
+  void applyCustomProviderFavicon(headerIcon, provider, {
+    getFallbackSrc: () => getThemeAwareProviderIcon(getProviderById(headerIcon.dataset.providerId) || provider)
+  });
   headerName.textContent = provider.name;
   syncPanelCustomOriginBadge(panelEl, headerLeft, headerName, newProviderId);
 
