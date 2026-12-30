@@ -4,6 +4,38 @@
  */
 
 const EXTENSION_ORIGIN_PATTERN = /^(?:chrome|moz)-extension:\/\/[a-z0-9_-]+$/i;
+export const EXTENSION_ORIGIN_URL_PREFIX = /^((?:chrome|moz)-extension:\/\/[a-z0-9_-]+)(?:\/|$)/i;
+const API_PANEL_URL_PATTERN = /^((?:chrome|moz)-extension:\/\/[a-z0-9_-]+)\/api-panel\/api-panel\.html(?:\?[^#]*)?$/i;
+
+/**
+ * Extract the extension origin (`chrome-extension://<id>` or `moz-extension://<uuid>`)
+ * from a URL string, or null if it is not an extension URL.
+ *
+ * @param {unknown} rawUrl
+ * @returns {string | null}
+ */
+export function extractExtensionOriginFromUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    return null;
+  }
+  const match = EXTENSION_ORIGIN_URL_PREFIX.exec(rawUrl.trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * Extract the extension origin from a Panelize `api-panel/api-panel.html` URL
+ * (supporting both `chrome-extension://` and `moz-extension://`), or null.
+ *
+ * @param {unknown} rawUrl
+ * @returns {string | null}
+ */
+export function extractApiPanelExtensionOrigin(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    return null;
+  }
+  const match = API_PANEL_URL_PATTERN.exec(rawUrl);
+  return match ? match[1] : null;
+}
 
 /**
  * Detect whether the extension is currently running inside Firefox/Gecko.

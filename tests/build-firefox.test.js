@@ -79,6 +79,20 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     );
   });
 
+  it('refuses to clean unsafe output directories such as repo root, ancestor dir, or filesystem root', async () => {
+    await expect(
+      buildFirefoxExtension({ repoRoot: REPO_ROOT, outDir: REPO_ROOT })
+    ).rejects.toThrow(/unsafe Firefox build output directory/i);
+
+    await expect(
+      buildFirefoxExtension({ repoRoot: REPO_ROOT, outDir: path.dirname(REPO_ROOT) })
+    ).rejects.toThrow(/unsafe Firefox build output directory/i);
+
+    await expect(
+      buildFirefoxExtension({ repoRoot: REPO_ROOT, outDir: path.parse(REPO_ROOT).root })
+    ).rejects.toThrow(/unsafe Firefox build output directory/i);
+  });
+
   it('builds dist/firefox with all referenced assets and excludes dev files and static rules/', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'panelize-ff-build-test-'));
     tempDirs.push(tmpDir);

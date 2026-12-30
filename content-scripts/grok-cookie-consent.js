@@ -9,9 +9,15 @@
   // Only rewrite inside extension pages such as the Multi-Panel page. Grok
   // frames embedded by ordinary websites (or by a website framing the
   // web-accessible Multi-Panel page) keep the browser's default behavior.
+  // Firefox 140-147 lacks location.ancestorOrigins; fall back to document.referrer
+  // only when direct child of top (window.parent === window.top).
   const ancestorOrigins = location.ancestorOrigins;
-  const topOrigin = ancestorOrigins?.length ? ancestorOrigins[ancestorOrigins.length - 1] : '';
-  if (!/^(?:chrome|moz)-extension:\/\//i.test(topOrigin)) {
+  const hasExtensionAncestor = ancestorOrigins && typeof ancestorOrigins.length === 'number'
+    ? ancestorOrigins.length > 0 &&
+      /^(?:chrome|moz)-extension:\/\//i.test(String(ancestorOrigins[ancestorOrigins.length - 1] || ''))
+    : window.parent === window.top &&
+      /^(?:chrome|moz)-extension:\/\//i.test(String(document.referrer || ''));
+  if (!hasExtensionAncestor) {
     return;
   }
 

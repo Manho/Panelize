@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -38,6 +39,26 @@ async function pathExists(targetPath) {
   }
 }
 
+function assertSafeOutputDirectory(absOutDir, repoRoot) {
+  const resolvedOutDir = path.resolve(absOutDir);
+  const resolvedRepoRoot = path.resolve(repoRoot);
+  const fsRoot = path.parse(resolvedOutDir).root;
+  const homeDir = path.resolve(os.homedir());
+  const tmpDir = path.resolve(os.tmpdir());
+
+  if (
+    resolvedOutDir === fsRoot ||
+    resolvedOutDir === resolvedRepoRoot ||
+    resolvedOutDir === homeDir ||
+    resolvedOutDir === tmpDir ||
+    resolvedRepoRoot.startsWith(`${resolvedOutDir}${path.sep}`)
+  ) {
+    throw new Error(
+      `Refusing to clean unsafe Firefox build output directory: ${resolvedOutDir}`
+    );
+  }
+}
+
 /**
  * Build the unpacked Firefox MV3 extension into `outDir` without mutating
  * Chrome's root `manifest.json`.
@@ -51,7 +72,8 @@ export async function buildFirefoxExtension({
   repoRoot = process.cwd(),
   outDir = DEFAULT_FIREFOX_OUT_DIR
 } = {}) {
-  const absOutDir = path.isAbsolute(outDir) ? outDir : path.join(repoRoot, outDir);
+  const absOutDir = path.resolve(path.isAbsolute(outDir) ? outDir : path.join(repoRoot, outDir));
+  assertSafeOutputDirectory(absOutDir, repoRoot);
   const manifestPath = path.join(repoRoot, 'manifest.json');
   const baseManifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
   const firefoxManifest = createFirefoxManifest(baseManifest);

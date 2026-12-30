@@ -3337,30 +3337,76 @@
           // Chromium's synchronous `execCommand('insertText')` splits multiline text on `\n`
           // and drops lines during long prompts. Dispatching a cancelable `paste` event lets
           // Lexical insert the full text atomically, falling back cleanly when unhandled.
-          try {
-            if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
-              const beforeRawText = element.textContent || '';
-              if (dispatchSyntheticPlainTextPaste(element, text)) {
-                queueMicrotask(() => {
-                  if ((element.textContent || '') !== beforeRawText) {
-                    return;
-                  }
-                  let fallbackInserted = false;
-                  try {
-                    fallbackInserted = document.execCommand('insertText', false, text);
-                  } catch {
-                    // Ignore unsupported execCommand fallback
-                  }
-                  if (!fallbackInserted && (element.textContent || '') === beforeRawText) {
-                    element.appendChild(document.createTextNode(text));
-                    element.dispatchEvent(new Event('input', { bubbles: true }));
-                  }
-                });
-                return true;
+          //
+          // On Firefox/Gecko, isolated-world ClipboardEvent('paste') loses clipboardData
+          // across the Xray boundary, so use native `execCommand('insertText')` / `beforeinput`
+          // and treat a prevented `beforeinput` as accepted async Lexical reconciliation.
+          const beforeRawText = element.textContent || '';
+          if (isGeckoXrayEnvironment()) {
+            let beforeInputPrevented = false;
+            const trackBeforeInput = (ev) => {
+              if (ev.defaultPrevented) {
+                beforeInputPrevented = true;
               }
+            };
+            element.addEventListener('beforeinput', trackBeforeInput);
+            let geckoInserted = false;
+            try {
+              if (typeof document.execCommand === 'function') {
+                geckoInserted = document.execCommand('insertText', false, text);
+              }
+            } catch {
+              // Ignore unsupported execCommand error
+            } finally {
+              element.removeEventListener('beforeinput', trackBeforeInput);
             }
-          } catch (e) {
-            // Fall through to execCommand / DOM insertion if synthetic paste is unavailable
+
+            if (geckoInserted || beforeInputPrevented || didTextInjectionPersist(element, text, beforeText)) {
+              queueMicrotask(() => {
+                if ((element.textContent || '') !== beforeRawText) {
+                  return;
+                }
+                element.appendChild(document.createTextNode(text));
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+              });
+              return true;
+            }
+
+            if (dispatchSyntheticBeforeInput(element, text)) {
+              queueMicrotask(() => {
+                if ((element.textContent || '') !== beforeRawText) {
+                  return;
+                }
+                element.appendChild(document.createTextNode(text));
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+              });
+              return true;
+            }
+          } else {
+            try {
+              if (typeof DataTransfer === 'function' && typeof ClipboardEvent === 'function') {
+                if (dispatchSyntheticPlainTextPaste(element, text)) {
+                  queueMicrotask(() => {
+                    if ((element.textContent || '') !== beforeRawText) {
+                      return;
+                    }
+                    let fallbackInserted = false;
+                    try {
+                      fallbackInserted = document.execCommand('insertText', false, text);
+                    } catch {
+                      // Ignore unsupported execCommand fallback
+                    }
+                    if (!fallbackInserted && (element.textContent || '') === beforeRawText) {
+                      element.appendChild(document.createTextNode(text));
+                      element.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                  });
+                  return true;
+                }
+              }
+            } catch (e) {
+              // Fall through to execCommand / DOM insertion if synthetic paste is unavailable
+            }
           }
         }
 

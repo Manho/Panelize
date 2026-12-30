@@ -349,15 +349,23 @@ export function isOriginUsedByAnyProvider(origin, { excludeProviderId = null } =
   if (typeof origin !== 'string' || origin.length === 0) {
     return false;
   }
-  const matchPattern = `${origin}/*`;
+  const normalizedTarget = normalizePermissionOrigin(`${origin}/*`);
   return listProviderDescriptors().some((descriptor) => {
     if (excludeProviderId && descriptor.id === excludeProviderId) {
       return false;
     }
-    if (descriptor.frameOrigins?.includes(origin)) {
+    if (
+      descriptor.frameOrigins?.some(
+        (frameOrigin) => normalizePermissionOrigin(`${frameOrigin}/*`) === normalizedTarget
+      )
+    ) {
       return true;
     }
-    if (descriptor.permissionOrigins?.includes(matchPattern)) {
+    if (
+      descriptor.permissionOrigins?.some(
+        (pattern) => normalizePermissionOrigin(pattern) === normalizedTarget
+      )
+    ) {
       return true;
     }
     return false;
@@ -394,7 +402,8 @@ function originPatternCovers(broadPattern, narrowPattern) {
 }
 
 function getUnusedPermissionOrigins(origins, { excludeProviderId = null } = {}) {
-  if (!Array.isArray(origins) || origins.length === 0) {
+  const normalizedCandidates = normalizePermissionOrigins(origins);
+  if (normalizedCandidates.length === 0) {
     return [];
   }
   const usedPatterns = new Set();
@@ -403,17 +412,17 @@ function getUnusedPermissionOrigins(origins, { excludeProviderId = null } = {}) 
       continue;
     }
     for (const frameOrigin of descriptor.frameOrigins || []) {
-      usedPatterns.add(`${frameOrigin}/*`);
+      usedPatterns.add(normalizePermissionOrigin(`${frameOrigin}/*`));
     }
     for (const pattern of descriptor.permissionOrigins || []) {
-      usedPatterns.add(pattern);
+      usedPatterns.add(normalizePermissionOrigin(pattern));
     }
     for (const pattern of getProviderCompanionCookieOrigins(descriptor)) {
-      usedPatterns.add(pattern);
+      usedPatterns.add(normalizePermissionOrigin(pattern));
     }
   }
   const usedList = [...usedPatterns];
-  return origins.filter(
+  return normalizedCandidates.filter(
     (pattern) => !usedList.some((usedPattern) => originPatternCovers(pattern, usedPattern))
   );
 }
@@ -537,13 +546,16 @@ async function requestOptionalProviderAccessSync() {
 
 async function cleanupUnusedProbedOrigins({ keepOrigin = null } = {}) {
   const probed = [...transientProbedOrigins];
+  const keepPattern = keepOrigin ? normalizePermissionOrigin(`${keepOrigin}/*`) : null;
   for (const origin of probed) {
     transientProbedOrigins.delete(origin);
-    if (origin === keepOrigin) {
+    const candidatePattern = normalizePermissionOrigin(`${origin}/*`);
+    if (keepPattern && candidatePattern === keepPattern) {
       continue;
     }
-    if (!isOriginUsedByAnyProvider(origin) && chrome?.permissions?.remove) {
-      await chrome.permissions.remove({ origins: [normalizePermissionOrigin(`${origin}/*`)] }).catch(() => {});
+    const originsToRevoke = getUnusedPermissionOrigins([`${origin}/*`]);
+    if (originsToRevoke.length > 0 && chrome?.permissions?.remove) {
+      await chrome.permissions.remove({ origins: originsToRevoke }).catch(() => {});
     }
   }
 }

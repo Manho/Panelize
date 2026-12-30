@@ -1,3 +1,4 @@
+import { extractExtensionOriginFromUrl } from '../modules/browser-env.js';
 import { API_PANEL_CONTEXT, API_PANEL_MESSAGES } from '../modules/custom-api-bridge.js';
 import {
   MAX_API_INLINE_TEXT_SIZE,
@@ -16,12 +17,9 @@ import { CUSTOM_PROVIDER_ID_PATTERN } from '../modules/provider-registry.js';
 const HOST_CONTEXT = 'multi-panel';
 const ACTION_RESULT_CONTEXT = 'multi-panel-action-result';
 const SNAPSHOT_STATE_CONTEXT = 'multi-panel-snapshot';
-const EXTENSION_ORIGIN_URL_PREFIX = /^(chrome-extension:\/\/[a-z0-9_-]+)(?:\/|$)/i;
 
 function resolveOwnExtensionOrigin(win = window) {
-  const href = win?.location?.href || '';
-  const match = EXTENSION_ORIGIN_URL_PREFIX.exec(href);
-  return match ? match[1] : null;
+  return extractExtensionOriginFromUrl(win?.location?.href || '');
 }
 
 function readFileAsDataUrl(file) {

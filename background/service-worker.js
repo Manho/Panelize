@@ -233,7 +233,10 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     openMode = changes.openMode.newValue || 'tab';
   }
 
-  if (namespace === 'sync' && (changes.enabledProviders || changes.multiPanelSlots)) {
+  if (
+    namespace === 'sync' &&
+    (changes.enabledProviders || (isFirefoxExtension() && changes.multiPanelSlots))
+  ) {
     scheduleOptionalProviderReconcile().then(() => {
       if (isFirefoxExtension()) {
         return scheduleFirefoxFrameRulesReconcile();
