@@ -62,7 +62,7 @@ function findProviderInput() {
   }
 
   // Z.ai Global
-  if (host === 'chat.z.ai') {
+  if (host === 'chat.z.ai' || host === 'zchat.z.ai') {
     return document.querySelector('textarea[placeholder="How can I help you today?"]') ||
            document.querySelector('textarea.input-scroll');
   }

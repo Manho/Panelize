@@ -65,12 +65,19 @@ describe('optional provider access', () => {
       frameRule: { id: 1003 },
     });
     expect(OPTIONAL_PROVIDER_CONFIGS['zai-global']).toMatchObject({
-      origins: ['https://chat.z.ai/*'],
+      origins: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
       contentScript: {
         id: 'zai-global-scripts',
-        matches: ['https://chat.z.ai/*'],
+        matches: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
       },
-      frameRule: { id: 1004 },
+      frameRule: {
+        id: 1004,
+        condition: {
+          urlFilter: '|https://',
+          requestDomains: ['chat.z.ai', 'zchat.z.ai'],
+          resourceTypes: ['sub_frame'],
+        },
+      },
     });
     expect(OPTIONAL_PROVIDER_CONFIGS.yuanbao).toMatchObject({
       origins: ['https://yuanbao.tencent.com/*'],
@@ -188,6 +195,63 @@ describe('optional provider access', () => {
       } })],
     });
     expect(chrome.storage.sync.set).not.toHaveBeenCalled();
+  });
+
+  it('requires zchat.z.ai and upgrades stale zai-global-scripts matches when upgrading existing Z.ai access', async () => {
+    // Legacy user who only granted https://chat.z.ai/* before zchat.z.ai was added
+    chrome.permissions.contains.mockImplementation(({ origins }) =>
+      Promise.resolve(origins.every((origin) => origin === 'https://chat.z.ai/*'))
+    );
+    chrome.storage.sync.get.mockResolvedValue({ enabledProviders: ['zai-global'] });
+    chrome.scripting.getRegisteredContentScripts.mockResolvedValue([
+      { id: 'zai-global-scripts', matches: ['https://chat.z.ai/*'] },
+    ]);
+    chrome.declarativeNetRequest.getDynamicRules.mockResolvedValue([{ id: 1004 }]);
+
+    await expect(filterProvidersWithGrantedAccess(['zai-global'])).resolves.toEqual([]);
+    await reconcileOptionalProviderAccess();
+
+    expect(chrome.storage.sync.set).not.toHaveBeenCalled();
+    expect(chrome.scripting.unregisterContentScripts).toHaveBeenCalledWith({
+      ids: ['zai-global-scripts'],
+    });
+    expect(chrome.declarativeNetRequest.updateDynamicRules).toHaveBeenCalledWith({
+      removeRuleIds: [1004],
+      addRules: [],
+    });
+
+    // Once both origins are granted, a stale persisted script with only chat.z.ai is replaced
+    chrome.permissions.contains.mockResolvedValue(true);
+    chrome.scripting.unregisterContentScripts.mockClear();
+    chrome.scripting.registerContentScripts.mockClear();
+    chrome.scripting.getRegisteredContentScripts.mockResolvedValue([
+      { id: 'zai-global-scripts', matches: ['https://chat.z.ai/*'] },
+    ]);
+    chrome.declarativeNetRequest.getDynamicRules.mockResolvedValue([]);
+    await reconcileOptionalProviderAccess();
+
+    expect(chrome.scripting.unregisterContentScripts).toHaveBeenCalledWith({
+      ids: ['zai-global-scripts'],
+    });
+    expect(chrome.scripting.registerContentScripts).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 'zai-global-scripts',
+        matches: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
+      }),
+    ]);
+    expect(chrome.declarativeNetRequest.updateDynamicRules).toHaveBeenLastCalledWith({
+      removeRuleIds: [],
+      addRules: [
+        expect.objectContaining({
+          id: 1004,
+          condition: {
+            urlFilter: '|https://',
+            requestDomains: ['chat.z.ai', 'zchat.z.ai'],
+            resourceTypes: ['sub_frame'],
+          },
+        }),
+      ],
+    });
   });
 
   it('keeps non-optional providers and removes optional providers without access', async () => {

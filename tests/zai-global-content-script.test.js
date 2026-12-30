@@ -121,4 +121,22 @@ describe('Z.ai Global content script integration', () => {
 
     expect(clickSpy).not.toHaveBeenCalled();
   });
+
+  it('recognizes the zchat.z.ai redirect origin and injects/sends/reports location cleanly', () => {
+    window.happyDOM.setURL('https://zchat.z.ai/c/conv-147');
+    const { editor, sendButton } = createZaiGlobalDom();
+    const clickSpy = vi.fn();
+    sendButton.addEventListener('click', clickSpy);
+
+    dispatchMultiPanelMessage({
+      type: 'INJECT_TEXT',
+      text: 'hello zchat.z.ai',
+      autoSubmit: false,
+      context: 'multi-panel',
+    });
+    dispatchMultiPanelMessage({ type: 'TRIGGER_SEND', context: 'multi-panel' });
+
+    expect(editor.value).toContain('hello zchat.z.ai');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
 });

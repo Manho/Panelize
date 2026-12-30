@@ -41,9 +41,16 @@ function createContentScriptFromSpec(id, contentScriptSpec) {
   };
 }
 
-function createFrameRule(id, urlFilter) {
+function createFrameRule(id, urlFilter, requestDomains = null) {
   // Installed only for enabled providers and scoped to their embedded subframes;
   // see frame-header-rules.js for the top-level page restriction.
+  const condition = {
+    urlFilter,
+    resourceTypes: ['sub_frame']
+  };
+  if (Array.isArray(requestDomains) && requestDomains.length > 0) {
+    condition.requestDomains = [...requestDomains];
+  }
   return {
     id,
     priority: 1,
@@ -54,10 +61,7 @@ function createFrameRule(id, urlFilter) {
         { header: 'Content-Security-Policy', operation: 'remove' }
       ]
     },
-    condition: {
-      urlFilter,
-      resourceTypes: ['sub_frame']
-    }
+    condition
   };
 }
 
@@ -76,7 +80,11 @@ function toOptionalProviderConfig(descriptor) {
 
   if (descriptor.frameRule) {
     config.frameRule = Object.freeze(
-      createFrameRule(descriptor.frameRule.id, descriptor.frameRule.urlFilter)
+      createFrameRule(
+        descriptor.frameRule.id,
+        descriptor.frameRule.urlFilter,
+        descriptor.frameRule.requestDomains
+      )
     );
   }
 
@@ -364,11 +372,12 @@ function isSameStringArray(left, right) {
   return left.every((item, index) => item === right[index]);
 }
 
-function matchesRegisteredCustomScript(registeredScript, desiredScript) {
+function matchesRegisteredScript(registeredScript, desiredScript) {
   if (!registeredScript || registeredScript.id !== desiredScript.id) {
     return false;
   }
   if (
+    typeof desiredScript.world === 'string' &&
     typeof registeredScript.world === 'string' &&
     registeredScript.world !== desiredScript.world
   ) {
@@ -407,8 +416,10 @@ async function syncContentScripts(
     (reconcileCustom && isManagedCustomScriptId(id))
   );
 
-  const desiredOptionalScriptIds = new Set(desiredConfigs.map(({ contentScript }) => contentScript.id));
-  const desiredOptionalCookieScripts = desiredOptionalScriptIds.has('chatglm-scripts')
+  const desiredOptionalById = new Map(
+    desiredConfigs.map(({ contentScript }) => [contentScript.id, contentScript])
+  );
+  const desiredOptionalCookieScripts = desiredOptionalById.has('chatglm-scripts')
     ? [CHATGLM_COOKIE_CONTENT_SCRIPT]
     : [];
   const desiredCustomScripts = [
@@ -426,12 +437,13 @@ async function syncContentScripts(
 
   const unchangedIds = new Set();
   for (const script of registeredManagedScripts) {
-    if (desiredOptionalScriptIds.has(script.id)) {
+    const desiredOptional = desiredOptionalById.get(script.id);
+    if (desiredOptional && matchesRegisteredScript(script, desiredOptional)) {
       unchangedIds.add(script.id);
       continue;
     }
     const desiredCustom = desiredCustomById.get(script.id);
-    if (desiredCustom && matchesRegisteredCustomScript(script, desiredCustom)) {
+    if (desiredCustom && matchesRegisteredScript(script, desiredCustom)) {
       unchangedIds.add(script.id);
     }
   }
