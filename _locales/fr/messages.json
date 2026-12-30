@@ -309,6 +309,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "Autoriser $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "Autorisez l’accès à $HOST$ afin que les redirections régionales se chargent dans le panneau.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "Raccourci clavier activé"
   },

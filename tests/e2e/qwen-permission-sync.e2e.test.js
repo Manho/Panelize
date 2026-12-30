@@ -95,3 +95,120 @@ test.describe('Qwen optional permission sync E2E', () => {
     });
   });
 });
+
+test.describe('Z.ai partial-grant upgrade E2E (issue #147)', () => {
+  test.setTimeout(60000);
+
+  test('keeps Z.ai active with chat.z.ai-only grant, shows mirror grant button, and upgrades when zchat.z.ai is granted', async () => {
+    // Phase 1: Legacy user who only granted https://chat.z.ai/* before update
+    const legacyCopy = await createPatchedExtensionCopy((manifest) => {
+      manifest.host_permissions.push('https://chat.z.ai/*');
+    });
+    const legacyExt = await launchExtension({ extensionPath: legacyCopy.extensionPath });
+    try {
+      const optPage = await legacyExt.context.newPage();
+      await optPage.goto(legacyExt.extensionUrl('options/options.html'));
+      await optPage.waitForSelector('[data-provider-id="zai-global"]');
+
+      await optPage.evaluate(async () => {
+        await chrome.storage.sync.set({
+          enabledProviders: ['zai-global'],
+          providerOrder: ['zai-global'],
+          multiPanelSlots: [{ providerId: 'zai-global' }],
+          multiPanelLayout: '1x1',
+        });
+        await chrome.runtime.sendMessage({ action: 'syncOptionalProviderAccess' });
+      });
+      await optPage.reload();
+      await optPage.waitForSelector('[data-provider-id="zai-global"]');
+
+      const zaiRow = optPage.locator('[data-provider-id="zai-global"].provider-item');
+      await expect(zaiRow).toHaveAttribute('data-enabled-preference', 'true');
+      await expect(zaiRow).toHaveAttribute('data-has-access', 'true');
+      await expect(zaiRow).toHaveAttribute('data-has-full-access', 'false');
+      await expect(zaiRow.locator('.toggle-switch')).toHaveClass(/active/);
+
+      const grantBtn = zaiRow.locator('.provider-grant-mirror-btn[data-action="grant-optional-origins"]');
+      await expect(grantBtn).toBeVisible();
+      await expect(grantBtn).toContainText('zchat.z.ai');
+
+      const legacyAccessState = await optPage.evaluate(async () => {
+        const scripts = await chrome.scripting.getRegisteredContentScripts();
+        const rules = await chrome.declarativeNetRequest.getDynamicRules();
+        const zaiScript = scripts.find(({ id }) => id === 'zai-global-scripts') || null;
+        const rule1004 = rules.find(({ id }) => id === 1004) || null;
+        return {
+          chatGranted: await chrome.permissions.contains({ origins: ['https://chat.z.ai/*'] }),
+          zchatGranted: await chrome.permissions.contains({ origins: ['https://zchat.z.ai/*'] }),
+          scriptMatches: zaiScript?.matches || null,
+          ruleDomains: rule1004?.condition?.requestDomains || null,
+        };
+      });
+      expect(legacyAccessState).toEqual({
+        chatGranted: true,
+        zchatGranted: false,
+        scriptMatches: ['https://chat.z.ai/*'],
+        ruleDomains: ['chat.z.ai'],
+      });
+
+      // Multi-Panel must NOT silently drop the user's Z.ai panel!
+      const mpPage = await legacyExt.context.newPage();
+      await mpPage.goto(legacyExt.extensionUrl('multi-panel/multi-panel.html'));
+      await mpPage.waitForFunction(
+        () => document.querySelectorAll('#panel-grid iframe').length === 1
+      );
+      const iframeSrc = await mpPage.locator('#panel-grid iframe').first().getAttribute('src');
+      expect(iframeSrc).toBe('https://chat.z.ai/');
+    } finally {
+      await legacyExt.close();
+      await legacyCopy.cleanup();
+    }
+
+    // Phase 2: Once https://zchat.z.ai/* is also granted, rule 1004 and scripts upgrade seamlessly
+    const upgradedCopy = await createPatchedExtensionCopy((manifest) => {
+      manifest.host_permissions.push('https://chat.z.ai/*', 'https://zchat.z.ai/*');
+    });
+    const upgradedExt = await launchExtension({ extensionPath: upgradedCopy.extensionPath });
+    try {
+      const optPage = await upgradedExt.context.newPage();
+      await optPage.goto(upgradedExt.extensionUrl('options/options.html'));
+      await optPage.waitForSelector('[data-provider-id="zai-global"]');
+
+      await optPage.evaluate(async () => {
+        await chrome.storage.sync.set({
+          enabledProviders: ['zai-global'],
+          providerOrder: ['zai-global'],
+          multiPanelSlots: [{ providerId: 'zai-global' }],
+          multiPanelLayout: '1x1',
+        });
+        await chrome.runtime.sendMessage({ action: 'syncOptionalProviderAccess' });
+      });
+      await optPage.reload();
+      await optPage.waitForSelector('[data-provider-id="zai-global"]');
+
+      const zaiRow = optPage.locator('[data-provider-id="zai-global"].provider-item');
+      await expect(zaiRow).toHaveAttribute('data-has-access', 'true');
+      await expect(zaiRow).toHaveAttribute('data-has-full-access', 'true');
+      await expect(zaiRow.locator('.toggle-switch')).toHaveClass(/active/);
+      await expect(zaiRow.locator('.provider-grant-mirror-btn')).toHaveCount(0);
+
+      const upgradedAccessState = await optPage.evaluate(async () => {
+        const scripts = await chrome.scripting.getRegisteredContentScripts();
+        const rules = await chrome.declarativeNetRequest.getDynamicRules();
+        const zaiScript = scripts.find(({ id }) => id === 'zai-global-scripts') || null;
+        const rule1004 = rules.find(({ id }) => id === 1004) || null;
+        return {
+          scriptMatches: zaiScript?.matches || null,
+          ruleDomains: rule1004?.condition?.requestDomains || null,
+        };
+      });
+      expect(upgradedAccessState).toEqual({
+        scriptMatches: ['https://chat.z.ai/*', 'https://zchat.z.ai/*'],
+        ruleDomains: ['chat.z.ai', 'zchat.z.ai'],
+      });
+    } finally {
+      await upgradedExt.close();
+      await upgradedCopy.cleanup();
+    }
+  });
+});

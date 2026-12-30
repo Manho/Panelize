@@ -42,8 +42,11 @@ import {
 import { syncSlotsWithSettingsChange } from '../modules/panel-slots.js';
 import {
   OPTIONAL_PROVIDER_ACCESS_SYNC_ACTION,
+  getMissingOptionalProviderOrigins,
+  hasFullOptionalProviderPermission,
   hasOptionalProviderCompanionCookiePermission,
   hasOptionalProviderPermission,
+  requestFullOptionalProviderPermission,
   requestOptionalProviderCompanionCookiePermission,
   requestOptionalProviderPermission,
   supportsScopedFrameRules
@@ -3203,9 +3206,30 @@ function createCustomProviderDeleteControlElement(provider) {
   return group;
 }
 
+function formatMissingOriginHostLabel(origins) {
+  return (Array.isArray(origins) ? origins : [])
+    .map((origin) => {
+      try {
+        return new URL(String(origin).replace(/\/\*$/, '')).hostname;
+      } catch {
+        return String(origin);
+      }
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
 function createProviderListItemElement(
   provider,
-  { isEnabledPreference, hasAccess, hasCompanionCookieAccess = true, googleProviderMode, descriptor }
+  {
+    isEnabledPreference,
+    hasAccess,
+    hasFullAccess = hasAccess,
+    missingOrigins = [],
+    hasCompanionCookieAccess = true,
+    googleProviderMode,
+    descriptor
+  }
 ) {
   const isCustom = descriptor?.access === 'custom';
   const isEnabled = isEnabledPreference && hasAccess;
@@ -3221,6 +3245,7 @@ function createProviderListItemElement(
   item.dataset.providerId = provider.id;
   item.dataset.enabledPreference = String(isEnabledPreference);
   item.dataset.hasAccess = String(hasAccess);
+  item.dataset.hasFullAccess = String(hasFullAccess);
   item.dataset.hasCompanionCookieAccess = String(hasCompanionCookieAccess);
   if (isCustom) {
     item.dataset.customProvider = 'true';
@@ -3286,6 +3311,25 @@ function createProviderListItemElement(
   if (provider.id === 'google') {
     controls.appendChild(createGoogleModeSelectElement(googleProviderMode, isEnabled));
   }
+  if (!isCustom && isEnabled && !hasFullAccess && missingOrigins.length > 0) {
+    const hostLabel = formatMissingOriginHostLabel(missingOrigins);
+    const grantBtn = document.createElement('button');
+    grantBtn.type = 'button';
+    grantBtn.className = 'provider-grant-mirror-btn';
+    grantBtn.dataset.action = 'grant-optional-origins';
+    grantBtn.dataset.providerId = provider.id;
+    const translatedLabel = t('btnProviderGrantMirrorAccess', hostLabel);
+    grantBtn.textContent =
+      translatedLabel && translatedLabel !== 'btnProviderGrantMirrorAccess'
+        ? translatedLabel
+        : `Allow ${hostLabel}`;
+    const translatedTitle = t('titleProviderGrantMirrorAccess', hostLabel);
+    grantBtn.title =
+      translatedTitle && translatedTitle !== 'titleProviderGrantMirrorAccess'
+        ? translatedTitle
+        : `Allow access to ${hostLabel} so regional redirects load inside panels.`;
+    controls.appendChild(grantBtn);
+  }
   if (isCustom) {
     controls.appendChild(createCustomProviderDeleteControlElement(provider));
   }
@@ -3314,13 +3358,25 @@ export async function renderProviderList() {
   }
   const providers = listProviders();
   const scopedRulesSupported = supportsScopedFrameRules();
-  const providerAccessEntries = await Promise.all(providers.map(async (provider) => [
-    provider.id,
-    {
-      hasAccess: await hasOptionalProviderPermission(provider.id),
-      hasCompanionCookieAccess: await hasOptionalProviderCompanionCookiePermission(provider.id)
-    }
-  ]));
+  const providerAccessEntries = await Promise.all(providers.map(async (provider) => {
+    const hasAccess = await hasOptionalProviderPermission(provider.id);
+    const hasFullAccess = hasAccess
+      ? await hasFullOptionalProviderPermission(provider.id)
+      : false;
+    const missingOrigins =
+      hasAccess && !hasFullAccess
+        ? await getMissingOptionalProviderOrigins(provider.id)
+        : [];
+    return [
+      provider.id,
+      {
+        hasAccess,
+        hasFullAccess,
+        missingOrigins,
+        hasCompanionCookieAccess: await hasOptionalProviderCompanionCookiePermission(provider.id)
+      }
+    ];
+  }));
   const providerAccess = new Map(providerAccessEntries);
 
   const orderIndex = new Map(displayOrder.map((id, index) => [id, index]));
@@ -3356,10 +3412,14 @@ export async function renderProviderList() {
     const isCustom = descriptor?.access === 'custom';
     const accessState = providerAccess.get(provider.id);
     const rawAccess = accessState?.hasAccess !== false;
+    const hasFullAccess = accessState?.hasFullAccess !== false;
+    const missingOrigins = accessState?.missingOrigins || [];
     const hasCompanionCookieAccess = accessState?.hasCompanionCookieAccess !== false;
     return createProviderListItemElement(provider, {
       isEnabledPreference: enabledProviders.includes(provider.id),
       hasAccess: isCustom ? (scopedRulesSupported && rawAccess) : rawAccess,
+      hasFullAccess: isCustom ? (scopedRulesSupported && rawAccess) : hasFullAccess,
+      missingOrigins,
       hasCompanionCookieAccess,
       googleProviderMode,
       descriptor
@@ -3399,6 +3459,33 @@ export async function renderProviderList() {
     replacement?.focus?.();
   }
 
+  // Add click listeners for partial optional-origin mirror grants (e.g. zchat.z.ai)
+  listContainer.querySelectorAll('.provider-grant-mirror-btn').forEach(btn => {
+    btn.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const providerId = btn.dataset.providerId;
+      if (!providerId) return;
+      const provider = listProviders().find(({ id }) => id === providerId);
+      if (!provider) return;
+
+      try {
+        const granted = await requestFullOptionalProviderPermission(providerId);
+        if (!granted) {
+          showStatus('error', t('msgProviderPermissionRequired', provider.name));
+          return;
+        }
+        await requestOptionalProviderAccessSync();
+        await renderProviderList();
+        showStatus('success', t('msgProviderSettingsUpdated'));
+      } catch (error) {
+        console.error(`Failed to request additional site access for ${providerId}:`, error);
+        showStatus('error', t('msgProviderPermissionRequestFailed', provider.name));
+      }
+    });
+  });
+
   // Add click listeners to toggles
   listContainer.querySelectorAll('.toggle-switch').forEach(toggle => {
     toggle.addEventListener('click', async (event) => {
@@ -3413,6 +3500,7 @@ export async function renderProviderList() {
       const descriptor = getProviderDescriptor(providerId);
       const isCustom = descriptor?.access === 'custom';
       const hasAccess = providerItem?.dataset.hasAccess !== 'false';
+      const hasFullAccess = providerItem?.dataset.hasFullAccess !== 'false';
       const hasCompanionCookieAccess = providerItem?.dataset.hasCompanionCookieAccess !== 'false';
       const isEnabledPreference = providerItem?.dataset.enabledPreference === 'true';
 
@@ -3430,18 +3518,32 @@ export async function renderProviderList() {
         !hasCompanionCookieAccess &&
         getProviderCompanionCookieOrigins(descriptor).length > 0;
 
-      if ((!hasAccess && (provider?.optionalOrigins || isCustom)) || needsCompanionCookieOptIn) {
+      // Legacy primary-origin users re-enabling a multi-origin optional provider
+      // (e.g. Z.ai with chat.z.ai only) also get a synchronous opt-in prompt for
+      // the mirror origin without blocking enable if declined.
+      const needsFullOriginOptIn =
+        !isCustom &&
+        hasAccess &&
+        !isEnabledPreference &&
+        !hasFullAccess;
+
+      const isBestEffortUpgradeOptIn = needsCompanionCookieOptIn || needsFullOriginOptIn;
+
+      if (
+        (!hasAccess && (provider?.optionalOrigins || isCustom)) ||
+        isBestEffortUpgradeOptIn
+      ) {
         try {
           const permissionGranted = needsCompanionCookieOptIn
             ? await requestOptionalProviderCompanionCookiePermission(providerId)
             : await requestOptionalProviderPermission(providerId);
-          if (!needsCompanionCookieOptIn && !permissionGranted) {
+          if (!isBestEffortUpgradeOptIn && !permissionGranted) {
             showStatus('error', t('msgProviderPermissionRequired', provider.name));
             return;
           }
         } catch (error) {
           console.error(`Failed to request site access for ${providerId}:`, error);
-          if (!needsCompanionCookieOptIn) {
+          if (!isBestEffortUpgradeOptIn) {
             showStatus('error', t('msgProviderPermissionRequestFailed', provider.name));
             return;
           }
@@ -3449,7 +3551,7 @@ export async function renderProviderList() {
 
         // A synced preference can already be enabled while this device still
         // needs permission. Granting access should activate it, not toggle it off.
-        if (!needsCompanionCookieOptIn && isEnabledPreference) {
+        if (!isBestEffortUpgradeOptIn && isEnabledPreference) {
           await renderProviderList();
           showStatus('success', t('msgProviderSettingsUpdated'));
           return;

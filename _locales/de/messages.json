@@ -309,6 +309,22 @@
       }
     }
   },
+  "btnProviderGrantMirrorAccess": {
+    "message": "$HOST$ erlauben",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleProviderGrantMirrorAccess": {
+    "message": "Zugriff auf $HOST$ erlauben, damit regionale Weiterleitungen im Panel geladen werden.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "msgShortcutEnabled": {
     "message": "Tastaturkürzel aktiviert"
   },

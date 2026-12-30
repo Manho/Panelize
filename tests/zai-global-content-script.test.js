@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dispatchMultiPanelMessage } from './helpers/multi-panel-messages.js';
+import { EXTENSION_ORIGIN, dispatchMultiPanelMessage } from './helpers/multi-panel-messages.js';
 
 const contentScriptSource = readFileSync(
   resolve(process.cwd(), 'content-scripts/text-injection-all-providers.js'),
@@ -64,12 +64,17 @@ function wait(ms) {
 }
 
 describe('Z.ai Global content script integration', () => {
+  let parent;
+
   beforeAll(() => {
+    parent = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'parent', { configurable: true, value: parent });
     window.eval(contentScriptSource);
   });
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    parent.postMessage.mockClear();
     window.happyDOM.setURL('https://chat.z.ai/');
   });
 
@@ -122,7 +127,7 @@ describe('Z.ai Global content script integration', () => {
     expect(clickSpy).not.toHaveBeenCalled();
   });
 
-  it('recognizes the zchat.z.ai redirect origin and injects/sends/reports location cleanly', () => {
+  it('recognizes the zchat.z.ai redirect origin for text injection, send, and live location reporting', async () => {
     window.happyDOM.setURL('https://zchat.z.ai/c/conv-147');
     const { editor, sendButton } = createZaiGlobalDom();
     const clickSpy = vi.fn();
@@ -138,5 +143,44 @@ describe('Z.ai Global content script integration', () => {
 
     expect(editor.value).toContain('hello zchat.z.ai');
     expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    parent.postMessage.mockClear();
+    dispatchMultiPanelMessage({
+      type: 'PANELIZE_GET_LOCATION',
+      requestId: 'zai-zchat-loc-1',
+      context: 'multi-panel',
+    });
+    await wait(10);
+
+    const locationReplies = parent.postMessage.mock.calls.filter(
+      ([data]) => data?.type === 'PANELIZE_PROVIDER_LOCATION' && data?.requestId === 'zai-zchat-loc-1'
+    );
+    expect(locationReplies).toHaveLength(1);
+    expect(locationReplies[0][0]).toEqual({
+      type: 'PANELIZE_PROVIDER_LOCATION',
+      requestId: 'zai-zchat-loc-1',
+      provider: 'zai-global',
+      url: 'https://zchat.z.ai/c/conv-147',
+      context: 'multi-panel-provider-status',
+    });
+    expect(locationReplies[0][1]).toBe(EXTENSION_ORIGIN);
+  });
+
+  it('navigates to https://zchat.z.ai/ on NEW_CHAT fallback when no new-chat button exists on zchat.z.ai', () => {
+    window.happyDOM.setURL('https://zchat.z.ai/c/conv-147');
+    document.body.innerHTML = '<main><textarea class="input-scroll"></textarea></main>';
+
+    dispatchMultiPanelMessage({ type: 'NEW_CHAT', context: 'multi-panel' });
+
+    expect(window.location.href).toBe('https://zchat.z.ai/');
+  });
+
+  it('navigates to https://chat.z.ai/ on NEW_CHAT fallback when no new-chat button exists on chat.z.ai', () => {
+    window.happyDOM.setURL('https://chat.z.ai/c/conv-147');
+    document.body.innerHTML = '<main><textarea class="input-scroll"></textarea></main>';
+
+    dispatchMultiPanelMessage({ type: 'NEW_CHAT', context: 'multi-panel' });
+
+    expect(window.location.href).toBe('https://chat.z.ai/');
   });
 });

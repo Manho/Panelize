@@ -20,6 +20,12 @@ export const OPTIONAL_PROVIDER_ACCESS_SYNC_ACTION = 'syncOptionalProviderAccess'
 
 const optionalConfigCache = new WeakMap();
 const CUSTOM_PROVIDER_SCRIPT_ID_PATTERN = /^custom-[0-9a-f]{10}-(?:cookie-)?scripts$/;
+// Optional multi-origin providers whose primary origin works standalone
+// (e.g. overseas Z.ai users on chat.z.ai whose traffic never redirects to
+// zchat.z.ai). Existing users who only granted the primary origin keep their
+// panel, framing rule, and content scripts active for granted origins while
+// Options offers a 1-click prompt to add the missing mirror origin(s).
+const PRIMARY_ORIGIN_FALLBACK_PROVIDER_IDS = new Set(['zai-global']);
 const CHATGLM_COOKIE_CONTENT_SCRIPT = Object.freeze({
   id: 'chatglm-cookie-scripts',
   matches: Object.freeze(['https://chatglm.cn/*']),
@@ -109,6 +115,50 @@ export function getOptionalProviderConfig(providerId) {
   return toOptionalProviderConfig(descriptor);
 }
 
+function getMinimumOptionalPermissionOrigins(providerId, config) {
+  if (
+    PRIMARY_ORIGIN_FALLBACK_PROVIDER_IDS.has(providerId) &&
+    Array.isArray(config?.origins) &&
+    config.origins.length > 1
+  ) {
+    return [config.origins[0]];
+  }
+  return Array.isArray(config?.origins) ? [...config.origins] : [];
+}
+
+function originPatternToHostname(originPattern) {
+  if (typeof originPattern !== 'string' || !originPattern.endsWith('/*')) {
+    return null;
+  }
+  try {
+    return new URL(originPattern.slice(0, -2)).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export async function hasFullOptionalProviderPermission(providerId) {
+  const descriptor = getProviderDescriptor(providerId);
+  if (descriptor?.access === 'custom') {
+    if (!chrome.permissions?.contains) {
+      return false;
+    }
+    return Boolean(
+      await chrome.permissions.contains({ origins: [...descriptor.permissionOrigins] })
+    );
+  }
+  if (isCustomProviderId(providerId)) {
+    return false;
+  }
+
+  const config = getOptionalProviderConfig(providerId);
+  if (!config) {
+    return true;
+  }
+
+  return Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+}
+
 export async function hasOptionalProviderPermission(providerId) {
   const descriptor = getProviderDescriptor(providerId);
   if (descriptor?.access === 'custom') {
@@ -128,7 +178,52 @@ export async function hasOptionalProviderPermission(providerId) {
     return true;
   }
 
-  return chrome.permissions.contains({ origins: [...config.origins] });
+  const hasAll = Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+  if (hasAll) {
+    return true;
+  }
+
+  const minOrigins = getMinimumOptionalPermissionOrigins(providerId, config);
+  if (minOrigins.length === config.origins.length) {
+    return false;
+  }
+
+  return Boolean(await chrome.permissions.contains({ origins: minOrigins }));
+}
+
+export async function getMissingOptionalProviderOrigins(providerId) {
+  const config = getOptionalProviderConfig(providerId);
+  if (!config || !chrome.permissions?.contains) {
+    return [];
+  }
+  if (await chrome.permissions.contains({ origins: [...config.origins] })) {
+    return [];
+  }
+  const missing = [];
+  for (const origin of config.origins) {
+    const granted = Boolean(await chrome.permissions.contains({ origins: [origin] }));
+    if (!granted) {
+      missing.push(origin);
+    }
+  }
+  return missing;
+}
+
+export function requestFullOptionalProviderPermission(providerId) {
+  const descriptor = getProviderDescriptor(providerId);
+  const config = getOptionalProviderConfig(providerId);
+  if (!config || !chrome.permissions?.request) {
+    return Promise.resolve(false);
+  }
+  const requestOrigins = getProviderRequestPermissionOrigins(descriptor);
+  return Promise.resolve(chrome.permissions.request({ origins: requestOrigins })).then(
+    async (granted) => {
+      if (granted) {
+        return true;
+      }
+      return hasFullOptionalProviderPermission(providerId);
+    }
+  );
 }
 
 export async function hasOptionalProviderCompanionCookiePermission(providerId) {
@@ -296,6 +391,68 @@ function createCustomProviderConfig(descriptor) {
   };
 }
 
+async function resolveGrantedOptionalProviderConfig(providerId, config) {
+  const hasAll = Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+  if (hasAll) {
+    return config;
+  }
+
+  const minOrigins = getMinimumOptionalPermissionOrigins(providerId, config);
+  if (minOrigins.length === config.origins.length) {
+    return null;
+  }
+  const hasMinimum = Boolean(await chrome.permissions.contains({ origins: minOrigins }));
+  if (!hasMinimum) {
+    return null;
+  }
+
+  const grantedOrigins = [];
+  for (const origin of config.origins) {
+    if (
+      minOrigins.includes(origin) ||
+      Boolean(await chrome.permissions.contains({ origins: [origin] }))
+    ) {
+      grantedOrigins.push(origin);
+    }
+  }
+  if (grantedOrigins.length === config.origins.length) {
+    return config;
+  }
+
+  const grantedOriginSet = new Set(grantedOrigins);
+  const grantedHostSet = new Set(
+    grantedOrigins.map(originPatternToHostname).filter(Boolean)
+  );
+  const narrowedMatches = config.contentScript.matches.filter((match) =>
+    grantedOriginSet.has(match)
+  );
+  const narrowedConfig = {
+    origins: grantedOrigins,
+    contentScript: {
+      ...config.contentScript,
+      matches: narrowedMatches.length > 0 ? narrowedMatches : [...grantedOrigins]
+    }
+  };
+
+  if (config.frameRule) {
+    const ruleCondition = config.frameRule.condition;
+    if (Array.isArray(ruleCondition?.requestDomains) && ruleCondition.requestDomains.length > 0) {
+      const narrowedDomains = ruleCondition.requestDomains.filter((domain) =>
+        grantedHostSet.has(domain.toLowerCase())
+      );
+      narrowedConfig.frameRule = createFrameRule(
+        config.frameRule.id,
+        ruleCondition.urlFilter,
+        narrowedDomains.length > 0 ? narrowedDomains : [...grantedHostSet]
+      );
+    } else {
+      narrowedConfig.frameRule = config.frameRule;
+    }
+  }
+
+  return narrowedConfig;
+}
+
 export async function syncOptionalProviderAccess(
   enabledProviderIds,
   { reconcileCustom = true } = {}
@@ -308,8 +465,12 @@ export async function syncOptionalProviderAccess(
   const desiredConfigs = [];
 
   for (const [providerId, config] of configs) {
-    if (enabledIds.has(providerId) && await hasOptionalProviderPermission(providerId)) {
-      desiredConfigs.push(config);
+    if (!enabledIds.has(providerId)) {
+      continue;
+    }
+    const grantedConfig = await resolveGrantedOptionalProviderConfig(providerId, config);
+    if (grantedConfig) {
+      desiredConfigs.push(grantedConfig);
     }
   }
 
