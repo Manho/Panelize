@@ -666,4 +666,209 @@ test.describe('Issue #133 In-Window Panel Management & Storage SSOT E2E', () => 
       await extension.close();
     }
   });
+
+  test('Toolbar chip drag ghost follows cursor with accessible non-interactive DOM, preserves focus & iframes, honors prefers-reduced-motion, cleans up on drop/Escape/blur, and styles #panel-grid horizontal scrollbar', async () => {
+    const extension = await launchExtension({ viewport: { width: 1280, height: 800 } });
+    const runtimeErrors = [];
+    try {
+      await extension.context.route('https://chatgpt.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: 'ChatGPT-ChipGhost', bgColor: '#fff5f5' }),
+      }));
+      await extension.context.route('https://gemini.google.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: 'Gemini-ChipGhost', bgColor: '#eff6ff' }),
+      }));
+      await extension.context.route('https://chat.deepseek.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: 'DeepSeek-ChipGhost', bgColor: '#f0fdf4' }),
+      }));
+      await extension.context.route('https://grok.com/**', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: renderStatefulProviderFixture({ label: 'Grok-ChipGhost', bgColor: '#fefce8' }),
+      }));
+
+      // 4 panels in 1x4 at 1280px width overflows horizontally (4 * 400px > 1280px)
+      const page = await openMultiPanel(extension, {
+        providers: ['chatgpt', 'gemini', 'deepseek', 'grok'],
+        layout: '1x4',
+      });
+      page.on('pageerror', (err) => runtimeErrors.push(`pageerror: ${err.message}`));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          runtimeErrors.push(`console.error: ${msg.text()}`);
+        }
+      });
+
+      await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(4);
+
+      // Verify subtle theme-aware horizontal scrollbar on #panel-grid without changing scroll-snap-type
+      const lightScrollbarInfo = await page.evaluate(() => {
+        const grid = document.getElementById('panel-grid');
+        const style = getComputedStyle(grid);
+        return {
+          scrollWidth: grid.scrollWidth,
+          clientWidth: grid.clientWidth,
+          scrollbarWidth: style.scrollbarWidth,
+          scrollbarColor: style.scrollbarColor,
+          scrollSnapType: style.scrollSnapType,
+        };
+      });
+      expect(lightScrollbarInfo.scrollWidth).toBeGreaterThan(lightScrollbarInfo.clientWidth);
+      expect(lightScrollbarInfo.scrollbarWidth).toBe('thin');
+      expect(lightScrollbarInfo.scrollbarColor).not.toBe('auto');
+      expect(lightScrollbarInfo.scrollSnapType).toContain('mandatory');
+
+      // Switch to dark theme and confirm scrollbar-color adapts cleanly
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      });
+      const darkScrollbarColor = await page.evaluate(() => (
+        getComputedStyle(document.getElementById('panel-grid')).scrollbarColor
+      ));
+      expect(darkScrollbarColor).not.toBe('auto');
+      expect(darkScrollbarColor).not.toBe(lightScrollbarInfo.scrollbarColor);
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'light');
+      });
+
+      // Capture live iframe tokens to prove chip drag reorder has ZERO iframe reload
+      const frameTokens = [];
+      for (const origin of [
+        'https://chatgpt.com',
+        'https://gemini.google.com',
+        'https://chat.deepseek.com',
+        'https://grok.com',
+      ]) {
+        await expect.poll(() => page.frames().find((f) => f.url().startsWith(origin))).toBeTruthy();
+        const frame = page.frames().find((f) => f.url().startsWith(origin));
+        await expect(frame.locator('#draft')).toBeVisible();
+        const token = await frame.evaluate(() => window.__liveInstanceToken);
+        frameTokens.push({ origin, token });
+      }
+
+      const startChipDrag = async (fromIndex, toIndex) => {
+        const chips = page.locator('#panel-selectors .panel-selector');
+        const sourceToggle = chips.nth(fromIndex).locator('.panel-selector-toggle');
+        const sourceBox = await sourceToggle.boundingBox();
+        const targetBox = await chips.nth(toIndex).boundingBox();
+        expect(sourceBox).not.toBeNull();
+        expect(targetBox).not.toBeNull();
+        const startX = sourceBox.x + sourceBox.width / 2;
+        const startY = sourceBox.y + sourceBox.height / 2;
+        const endX = targetBox.x + targetBox.width / 2;
+        const endY = targetBox.y + targetBox.height / 2;
+
+        await page.mouse.move(startX, startY);
+        await page.mouse.down();
+        await page.mouse.move(endX, endY, { steps: 6 });
+        return { startX, startY, endX, endY };
+      };
+
+      // 1) Mid-drag ghost inspection + focus retention + lossless drop reorder
+      const chips = page.locator('#panel-selectors .panel-selector');
+      await expect.poll(async () => {
+        await chips.nth(0).locator('.panel-selector-toggle').focus();
+        return page.evaluate(() => (
+          document.activeElement === document.querySelector('#panel-selectors .panel-selector .panel-selector-toggle')
+        ));
+      }, { timeout: 10_000 }).toBe(true);
+
+      await startChipDrag(0, 2);
+
+      const ghost = page.locator('.panel-selector-drag-ghost');
+      await expect(ghost).toHaveCount(1);
+      await expect(ghost).toHaveAttribute('aria-hidden', 'true');
+      await expect(ghost).toHaveAttribute('inert', '');
+
+      const midDragAudit = await page.evaluate(() => {
+        const g = document.querySelector('.panel-selector-drag-ghost');
+        const sourceChip = document.querySelector('#panel-selectors .panel-selector.is-dragging');
+        const sourceToggle = sourceChip?.querySelector('.panel-selector-toggle');
+        const gStyle = getComputedStyle(g);
+        const sStyle = getComputedStyle(sourceChip);
+        return {
+          focusableCount: g.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]').length,
+          hasForbiddenAttrs: g.hasAttribute('id') || g.hasAttribute('data-panel-id') || g.hasAttribute('data-drag-bound'),
+          pointerEvents: gStyle.pointerEvents,
+          transform: gStyle.transform,
+          sourceVisibility: sStyle.visibility,
+          focusPreservedOnSource: document.activeElement === sourceToggle,
+        };
+      });
+      expect(midDragAudit.focusableCount).toBe(0);
+      expect(midDragAudit.hasForbiddenAttrs).toBe(false);
+      expect(midDragAudit.pointerEvents).toBe('none');
+      expect(midDragAudit.transform).toContain('matrix(1.04, 0, 0, 1.04,');
+      expect(midDragAudit.sourceVisibility).toBe('visible');
+      expect(midDragAudit.focusPreservedOnSource).toBe(true);
+
+      await page.mouse.up();
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(0);
+      await expect.poll(() => getPanelOrderSnapshot(page)).toEqual({
+        domProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+        visualProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+        chipProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+      });
+
+      // Zero iframe reload proof across all 4 live frames
+      for (const { origin, token } of frameTokens) {
+        const liveFrame = page.frames().find((f) => f.url().startsWith(origin));
+        expect(liveFrame).toBeTruthy();
+        expect(await liveFrame.evaluate(() => window.__liveInstanceToken)).toBe(token);
+      }
+
+      // 2) Escape mid-drag cleans up ghost and preserves order
+      await startChipDrag(0, 3);
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(0);
+      await page.mouse.up();
+      expect(await getPanelOrderSnapshot(page)).toEqual({
+        domProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+        visualProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+        chipProviders: ['gemini', 'deepseek', 'chatgpt', 'grok'],
+      });
+
+      // 3) window.blur mid-drag cleans up ghost and honors prefers-reduced-motion: reduce (scale = 1)
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await startChipDrag(0, 2);
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(1);
+      const reducedTransform = await page.evaluate(() => (
+        getComputedStyle(document.querySelector('.panel-selector-drag-ghost')).transform
+      ));
+      expect(reducedTransform).toMatch(/^matrix\(1, 0, 0, 1,/);
+
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(0);
+      await page.mouse.up();
+
+      // 4) Muted dark-mode drag ghost has opaque --surface-elevated base behind --warning-bg tint
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      });
+      await page.locator('#panel-selectors .panel-selector').nth(0).locator('.panel-selector-toggle').click();
+      await expect(page.locator('#panel-selectors .panel-selector').nth(0)).toHaveClass(/is-muted/);
+      await startChipDrag(0, 2);
+      await expect(page.locator('.panel-selector-drag-ghost.is-muted')).toHaveCount(1);
+      const mutedDarkGhostBg = await page.evaluate(() => {
+        const style = getComputedStyle(document.querySelector('.panel-selector-drag-ghost.is-muted'));
+        return {
+          backgroundColor: style.backgroundColor,
+          backgroundImage: style.backgroundImage,
+          opacity: style.opacity,
+        };
+      });
+      expect(mutedDarkGhostBg.backgroundColor).toBe('rgb(39, 39, 36)');
+      expect(mutedDarkGhostBg.backgroundImage).toContain('linear-gradient(');
+      expect(parseFloat(mutedDarkGhostBg.opacity)).toBeGreaterThanOrEqual(0.95);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.panel-selector-drag-ghost')).toHaveCount(0);
+      await page.mouse.up();
+
+      expect(runtimeErrors).toEqual([]);
+    } finally {
+      await extension.close();
+    }
+  });
 });
