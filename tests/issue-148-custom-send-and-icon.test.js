@@ -632,7 +632,7 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
         <form id="chat-form">
           <textarea id="composer"></textarea>
           <button
-            id="tw-submit-btn"
+            id="btn-tw"
             type="submit"
             class="inline-flex items-center justify-center rounded-full bg-clip-padding overflow-clip"
           >
@@ -642,7 +642,7 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
       `;
       setLayoutRect(env.document.getElementById('chat-form'), { top: 480, width: 700, height: 100 });
       setLayoutRect(env.document.getElementById('composer'), { width: 500, height: 48 });
-      const submitBtn = setLayoutRect(env.document.getElementById('tw-submit-btn'), { left: 600, top: 520, width: 36, height: 36 });
+      const submitBtn = setLayoutRect(env.document.getElementById('btn-tw'), { left: 600, top: 520, width: 36, height: 36 });
 
       let submitClicks = 0;
       submitBtn.addEventListener('click', (ev) => {
@@ -721,6 +721,291 @@ describe('Issue #148 regression: custom-provider send button safety', () => {
       );
     } finally {
       await env.close();
+    }
+  });
+
+  it('Round-2 (A): matches <svg class="lucide lucide-arrow-up"> and <i class="fa fa-paper-plane"> and excludes <svg class="lucide lucide-paperclip"> with neutral IDs', async () => {
+    // 1. lucide-arrow-up clicked & lucide-paperclip (even on type="submit") excluded
+    const env1 = createDriverEnvironment({ url: 'https://lucide.example/chat' });
+    try {
+      env1.document.body.innerHTML = `
+        <form id="box-1">
+          <textarea id="input-1"></textarea>
+          <button type="submit" id="btn-clip">
+            <svg class="lucide lucide-paperclip" width="18" height="18"></svg>
+          </button>
+          <button type="button" id="btn-a">
+            <svg class="lucide lucide-arrow-up" width="18" height="18"></svg>
+          </button>
+        </form>
+      `;
+      setLayoutRect(env1.document.getElementById('box-1'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env1.document.getElementById('input-1'), { width: 500, height: 48 });
+      const btnClip = setLayoutRect(env1.document.getElementById('btn-clip'), { left: 540, width: 32, height: 32 });
+      const btnA = setLayoutRect(env1.document.getElementById('btn-a'), { left: 590, width: 32, height: 32 });
+
+      const clicked = [];
+      btnClip.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        clicked.push('btn-clip');
+      });
+      btnA.addEventListener('click', () => clicked.push('btn-a'));
+
+      env1.evaluateDriver();
+      env1.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-lucide',
+        action: 'submit',
+        text: 'Lucide arrow-up test',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env1, 'req-r2-lucide')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicked).toEqual(['btn-a']);
+      expect(findActionResult(env1, 'req-r2-lucide')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env1.close();
+    }
+
+    // 2. fa-paper-plane on <i> element clicked cleanly with neutral ID
+    const env2 = createDriverEnvironment({ url: 'https://fa.example/chat' });
+    try {
+      env2.document.body.innerHTML = `
+        <div id="box-2">
+          <textarea id="input-2"></textarea>
+          <button type="button" id="btn-b">
+            <i class="fa fa-paper-plane"></i>
+          </button>
+        </div>
+      `;
+      setLayoutRect(env2.document.getElementById('box-2'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env2.document.getElementById('input-2'), { width: 500, height: 48 });
+      const btnB = setLayoutRect(env2.document.getElementById('btn-b'), { left: 590, width: 32, height: 32 });
+
+      let clicks = 0;
+      btnB.addEventListener('click', () => {
+        clicks += 1;
+      });
+
+      env2.evaluateDriver();
+      env2.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-fa',
+        action: 'submit',
+        text: 'FontAwesome paper-plane test',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env2, 'req-r2-fa')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicks).toBe(1);
+      expect(findActionResult(env2, 'req-r2-fa')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env2.close();
+    }
+  });
+
+  it('Round-2 (B): Pass 3 resolves send-button-wrapper enclosing a real <button> — waits for 150ms disabled inner button and skips inner Stop button', async () => {
+    // 1. Wrapper enclosing a briefly disabled inner <button id="btn-inner">
+    const env1 = createDriverEnvironment({ url: 'https://wrapper-delayed.example/chat' });
+    try {
+      env1.document.body.innerHTML = `
+        <div id="box-1">
+          <textarea id="input-1"></textarea>
+          <div id="wrap-1" class="send-button-wrapper">
+            <button type="button" id="btn-inner" disabled></button>
+          </div>
+        </div>
+      `;
+      setLayoutRect(env1.document.getElementById('box-1'), { top: 480, width: 700, height: 100 });
+      const input = setLayoutRect(env1.document.getElementById('input-1'), { width: 500, height: 48 });
+      const wrap = setLayoutRect(env1.document.getElementById('wrap-1'), { left: 580, width: 40, height: 40 });
+      const innerBtn = setLayoutRect(env1.document.getElementById('btn-inner'), { left: 584, width: 32, height: 32 });
+
+      input.addEventListener('input', () => {
+        setTimeout(() => {
+          innerBtn.disabled = false;
+        }, 150);
+      });
+
+      const clickedTargets = [];
+      wrap.addEventListener('click', (ev) => clickedTargets.push(ev.target.id));
+
+      env1.evaluateDriver();
+      env1.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-wrap-delayed',
+        action: 'submit',
+        text: 'Wait for inner button',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env1, 'req-r2-wrap-delayed')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clickedTargets).toEqual(['btn-inner']);
+      expect(findActionResult(env1, 'req-r2-wrap-delayed')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env1.close();
+    }
+
+    // 2. Wrapper enclosing a Stop button — neither wrapper nor Stop button is clicked
+    const env2 = createDriverEnvironment({ url: 'https://wrapper-stop.example/chat' });
+    try {
+      env2.document.body.innerHTML = `
+        <div id="box-2">
+          <textarea id="input-2"></textarea>
+          <div id="wrap-2" class="send-button-wrapper">
+            <button type="button" id="btn-halt" aria-label="Stop generating"></button>
+          </div>
+        </div>
+      `;
+      setLayoutRect(env2.document.getElementById('box-2'), { top: 480, width: 700, height: 100 });
+      const input = setLayoutRect(env2.document.getElementById('input-2'), { width: 500, height: 48 });
+      const wrap = setLayoutRect(env2.document.getElementById('wrap-2'), { left: 580, width: 40, height: 40 });
+      setLayoutRect(env2.document.getElementById('btn-halt'), { left: 584, width: 32, height: 32 });
+
+      const clickedTargets = [];
+      wrap.addEventListener('click', (ev) => clickedTargets.push(ev.target.id));
+
+      env2.evaluateDriver();
+      env2.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-wrap-stop',
+        action: 'submit',
+        text: 'Do not click stop wrapper',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env2, 'req-r2-wrap-stop')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clickedTargets).toEqual([]);
+      expect(input.value).toBe('Do not click stop wrapper');
+      expect(findActionResult(env2, 'req-r2-wrap-stop')).toEqual(
+        expect.objectContaining({ status: 'failed', reason: 'control-not-found' })
+      );
+    } finally {
+      await env2.close();
+    }
+  });
+
+  it('Round-2 (C): class send-btn and icon data-icon="paper-plane" exempt real Send button from sibling unlabeled <input type="file"> rejection (neutral IDs)', async () => {
+    // 1. <button id="btn-c" class="send-btn"> sharing row with hidden unlabeled <input type="file">
+    const env1 = createDriverEnvironment({ url: 'https://class-row.example/chat' });
+    try {
+      env1.document.body.innerHTML = `
+        <div id="box-1">
+          <textarea id="input-1"></textarea>
+          <div id="row-1">
+            <input type="file" hidden />
+            <button type="button" id="btn-c" class="send-btn"></button>
+          </div>
+        </div>
+      `;
+      setLayoutRect(env1.document.getElementById('box-1'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env1.document.getElementById('input-1'), { width: 500, height: 48 });
+      setLayoutRect(env1.document.getElementById('row-1'), { left: 20, top: 530, width: 660, height: 40 });
+      const btnC = setLayoutRect(env1.document.getElementById('btn-c'), { left: 600, top: 534, width: 36, height: 32 });
+
+      let clicks = 0;
+      btnC.addEventListener('click', () => {
+        clicks += 1;
+      });
+
+      env1.evaluateDriver();
+      env1.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-class-row',
+        action: 'submit',
+        text: 'Class send-btn with file sibling',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env1, 'req-r2-class-row')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicks).toBe(1);
+      expect(findActionResult(env1, 'req-r2-class-row')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env1.close();
+    }
+
+    // 2. <button id="btn-d"><span data-icon="paper-plane"></span></button> sharing row with hidden unlabeled <input type="file">
+    const env2 = createDriverEnvironment({ url: 'https://icon-row.example/chat' });
+    try {
+      env2.document.body.innerHTML = `
+        <div id="box-2">
+          <textarea id="input-2"></textarea>
+          <div id="row-2">
+            <input type="file" hidden />
+            <button type="button" id="btn-d"><span data-icon="paper-plane"></span></button>
+          </div>
+        </div>
+      `;
+      setLayoutRect(env2.document.getElementById('box-2'), { top: 480, width: 700, height: 100 });
+      setLayoutRect(env2.document.getElementById('input-2'), { width: 500, height: 48 });
+      setLayoutRect(env2.document.getElementById('row-2'), { left: 20, top: 530, width: 660, height: 40 });
+      const btnD = setLayoutRect(env2.document.getElementById('btn-d'), { left: 600, top: 534, width: 36, height: 32 });
+
+      let clicks = 0;
+      btnD.addEventListener('click', () => {
+        clicks += 1;
+      });
+
+      env2.evaluateDriver();
+      env2.postFromHost({
+        type: 'INJECT_TEXT',
+        context: 'multi-panel',
+        providerId: CUSTOM_PROVIDER_ID,
+        requestId: 'req-r2-icon-row',
+        action: 'submit',
+        text: 'Icon paper-plane with file sibling',
+        autoSubmit: true,
+      });
+
+      await vi.waitFor(() => expect(findActionResult(env2, 'req-r2-icon-row')).toBeDefined(), {
+        timeout: 3000,
+        interval: 30,
+      });
+
+      expect(clicks).toBe(1);
+      expect(findActionResult(env2, 'req-r2-icon-row')).toEqual(
+        expect.objectContaining({ status: 'succeeded' })
+      );
+    } finally {
+      await env2.close();
     }
   });
 });

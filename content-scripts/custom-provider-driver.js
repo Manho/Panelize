@@ -1222,7 +1222,18 @@
       return true;
     }
     const semanticText = normalizeMatchText(getButtonSemanticText(btn));
-    return POSITIVE_SEND_RE.test(semanticText);
+    if (POSITIVE_SEND_RE.test(semanticText)) {
+      return true;
+    }
+    const classText = normalizeMatchText(getElementClassName(btn));
+    if (classText && STRONG_NON_BUTTON_SEND_ATTR_RE.test(classText)) {
+      return true;
+    }
+    const iconDesc = normalizeMatchText(getButtonIconDescriptorText(btn));
+    if (iconDesc && (POSITIVE_SEND_RE.test(iconDesc) || POSITIVE_SEND_ICON_RE.test(iconDesc))) {
+      return true;
+    }
+    return false;
   }
 
   function getButtonIconDescriptorText(btn) {
@@ -1261,7 +1272,8 @@
         node.getAttribute('data-testid') || '',
         node.getAttribute('aria-label') || '',
         node.getAttribute('title') || '',
-        tag === 'svg' ? (node.id || '') : ''
+        tag === 'svg' ? (node.id || '') : '',
+        tag === 'svg' || tag === 'i' ? cls : ''
       );
       if (tag === 'span' && /\bmaterial-(?:symbols|icons)/i.test(cls)) {
         const glyphText = (node.textContent || '').trim();
@@ -1522,6 +1534,25 @@
       );
       for (let j = 0; j < innermost.length; j += 1) {
         const el = innermost[j];
+        const enclosedButtons =
+          typeof el.querySelectorAll === 'function'
+            ? el.querySelectorAll('button, [role="button"]')
+            : [];
+        if (enclosedButtons.length > 1) {
+          continue;
+        }
+        if (enclosedButtons.length === 1) {
+          const innerBtn = enclosedButtons[0];
+          if (
+            isButtonEnabled(el, scopeNode, composer) &&
+            !isNegativeActionButton(el, composer) &&
+            isButtonEnabled(innerBtn, scopeNode, composer) &&
+            !isNegativeActionButton(innerBtn, composer)
+          ) {
+            return innerBtn;
+          }
+          continue;
+        }
         if (isButtonEnabled(el, scopeNode, composer) && !isNegativeActionButton(el, composer)) {
           return el;
         }
