@@ -1,4 +1,8 @@
 import {
+  getExtensionInitiatorDomain,
+  normalizePermissionOrigins
+} from './browser-env.js';
+import {
   CUSTOM_PROVIDER_COOKIE_CONSENT_SCRIPT,
   isCustomProviderId,
   loadCustomProviders
@@ -144,7 +148,9 @@ export async function hasFullOptionalProviderPermission(providerId) {
       return false;
     }
     return Boolean(
-      await chrome.permissions.contains({ origins: [...descriptor.permissionOrigins] })
+      await chrome.permissions.contains({
+        origins: normalizePermissionOrigins([...descriptor.permissionOrigins])
+      })
     );
   }
   if (isCustomProviderId(providerId)) {
@@ -156,7 +162,11 @@ export async function hasFullOptionalProviderPermission(providerId) {
     return true;
   }
 
-  return Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+  return Boolean(
+    await chrome.permissions.contains({
+      origins: normalizePermissionOrigins([...config.origins])
+    })
+  );
 }
 
 export async function hasOptionalProviderPermission(providerId) {
@@ -166,7 +176,9 @@ export async function hasOptionalProviderPermission(providerId) {
       return false;
     }
     return Boolean(
-      await chrome.permissions.contains({ origins: [...descriptor.permissionOrigins] })
+      await chrome.permissions.contains({
+        origins: normalizePermissionOrigins([...descriptor.permissionOrigins])
+      })
     );
   }
   if (isCustomProviderId(providerId)) {
@@ -178,13 +190,14 @@ export async function hasOptionalProviderPermission(providerId) {
     return true;
   }
 
-  const hasAll = Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+  const normalizedOrigins = normalizePermissionOrigins([...config.origins]);
+  const hasAll = Boolean(await chrome.permissions.contains({ origins: normalizedOrigins }));
   if (hasAll) {
     return true;
   }
 
-  const minOrigins = getMinimumOptionalPermissionOrigins(providerId, config);
-  if (minOrigins.length === config.origins.length) {
+  const minOrigins = normalizePermissionOrigins(getMinimumOptionalPermissionOrigins(providerId, config));
+  if (minOrigins.length === normalizedOrigins.length) {
     return false;
   }
 
@@ -196,12 +209,14 @@ export async function getMissingOptionalProviderOrigins(providerId) {
   if (!config || !chrome.permissions?.contains) {
     return [];
   }
-  if (await chrome.permissions.contains({ origins: [...config.origins] })) {
+  const normalizedAll = normalizePermissionOrigins([...config.origins]);
+  if (await chrome.permissions.contains({ origins: normalizedAll })) {
     return [];
   }
   const missing = [];
   for (const origin of config.origins) {
-    const granted = Boolean(await chrome.permissions.contains({ origins: [origin] }));
+    const queryOrigin = normalizePermissionOrigins([origin]);
+    const granted = Boolean(await chrome.permissions.contains({ origins: queryOrigin }));
     if (!granted) {
       missing.push(origin);
     }
@@ -215,7 +230,7 @@ export function requestFullOptionalProviderPermission(providerId) {
   if (!config || !chrome.permissions?.request) {
     return Promise.resolve(false);
   }
-  const requestOrigins = getProviderRequestPermissionOrigins(descriptor);
+  const requestOrigins = normalizePermissionOrigins(getProviderRequestPermissionOrigins(descriptor));
   return Promise.resolve(chrome.permissions.request({ origins: requestOrigins })).then(
     async (granted) => {
       if (granted) {
@@ -228,7 +243,7 @@ export function requestFullOptionalProviderPermission(providerId) {
 
 export async function hasOptionalProviderCompanionCookiePermission(providerId) {
   const descriptor = getProviderDescriptor(providerId);
-  const companionOrigins = getProviderCompanionCookieOrigins(descriptor);
+  const companionOrigins = normalizePermissionOrigins(getProviderCompanionCookieOrigins(descriptor));
   if (companionOrigins.length === 0) {
     return true;
   }
@@ -244,7 +259,7 @@ export async function hasOptionalProviderCompanionCookiePermission(providerId) {
 
 export function requestOptionalProviderCompanionCookiePermission(providerId) {
   const descriptor = getProviderDescriptor(providerId);
-  const companionOrigins = getProviderCompanionCookieOrigins(descriptor);
+  const companionOrigins = normalizePermissionOrigins(getProviderCompanionCookieOrigins(descriptor));
   if (companionOrigins.length === 0) {
     return Promise.resolve(true);
   }
@@ -267,7 +282,7 @@ export function requestOptionalProviderPermission(providerId) {
     if (!chrome.permissions?.request) {
       return Promise.resolve(false);
     }
-    const requestOrigins = getProviderRequestPermissionOrigins(descriptor);
+    const requestOrigins = normalizePermissionOrigins(getProviderRequestPermissionOrigins(descriptor));
     return Promise.resolve(chrome.permissions.request({ origins: requestOrigins })).then(
       async (granted) => {
         if (granted) {
@@ -286,7 +301,7 @@ export function requestOptionalProviderPermission(providerId) {
     return Promise.resolve(true);
   }
 
-  const requestOrigins = getProviderRequestPermissionOrigins(descriptor);
+  const requestOrigins = normalizePermissionOrigins(getProviderRequestPermissionOrigins(descriptor));
   return Promise.resolve(chrome.permissions.request({ origins: requestOrigins })).then(
     async (granted) => {
       if (granted) {
@@ -325,9 +340,7 @@ function isManagedCustomScriptId(id) {
 }
 
 function createCustomApiOriginRule(id, urlFilter) {
-  const extensionId = typeof chrome !== 'undefined' && typeof chrome?.runtime?.id === 'string'
-    ? chrome.runtime.id
-    : '';
+  const extensionDomain = getExtensionInitiatorDomain();
   return {
     id,
     priority: 1,
@@ -339,7 +352,7 @@ function createCustomApiOriginRule(id, urlFilter) {
     },
     condition: {
       urlFilter,
-      initiatorDomains: [extensionId],
+      initiatorDomains: [extensionDomain],
       resourceTypes: ['xmlhttprequest']
     }
   };
@@ -368,7 +381,7 @@ function createCustomProviderConfig(descriptor) {
     origins: descriptor.permissionOrigins,
     contentScript: {
       id: `${descriptor.id}-scripts`,
-      matches: [...descriptor.contentScript.matches],
+      matches: normalizePermissionOrigins([...descriptor.contentScript.matches]),
       js: [...descriptor.contentScript.js],
       allFrames: true,
       persistAcrossSessions: true,
@@ -378,7 +391,7 @@ function createCustomProviderConfig(descriptor) {
     cookieContentScript: isHttpsCustomOrigin
       ? {
           id: `${descriptor.id}-cookie-scripts`,
-          matches: [...descriptor.contentScript.matches],
+          matches: normalizePermissionOrigins([...descriptor.contentScript.matches]),
           js: [CUSTOM_PROVIDER_COOKIE_CONSENT_SCRIPT],
           allFrames: true,
           persistAcrossSessions: true,

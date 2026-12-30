@@ -46,7 +46,7 @@ const CUSTOM_API_CAPABILITIES = Object.freeze({
   snapshotStitch: true
 });
 
-const EXTENSION_ORIGIN_URL_PREFIX = /^(chrome-extension:\/\/[a-z0-9_-]+)(?:\/|$)/i;
+const EXTENSION_ORIGIN_URL_PREFIX = /^((?:chrome|moz)-extension:\/\/[a-z0-9_-]+)(?:\/|$)/i;
 
 function resolveExtensionOrigin(explicitExtensionOrigin = null) {
   if (typeof explicitExtensionOrigin === 'string') {

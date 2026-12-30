@@ -58,6 +58,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function isCapturePermissionError(error) {
   const message = String(error?.message || error || '');
   return /'<all_urls>' or 'activeTab' permission/i.test(message)
+    || /missing activeTab permission/i.test(message)
     || /permission is required/i.test(message)
     || /cannot access contents of/i.test(message);
 }

@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "화면당 패널 수가 업데이트되었습니다"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Firefox에서 사이트 액세스 권한이 필요합니다"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "AI 사이트를 나란히 불러오고 로그인 세션을 유지하려면 Firefox에서 권한을 허용해야 합니다."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "사이트 액세스 허용"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "나중에"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "사이트 액세스 권한이 허용되었습니다. 패널을 다시 불러오는 중…"
   }
 }

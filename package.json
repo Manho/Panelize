@@ -9,7 +9,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:firefox": "node scripts/build-firefox.js",
     "lint": "web-ext lint --source-dir .",
+    "lint:firefox": "npm run build:firefox && web-ext lint --source-dir dist/firefox",
     "release:package": "node scripts/package-release.js",
     "release:prepare": "node scripts/prepare-release.js",
     "release:prepare:dry-run": "node scripts/prepare-release.js --dry-run",

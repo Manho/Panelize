@@ -37,6 +37,12 @@ import { applyCustomProviderFavicon } from '../modules/custom-provider-favicon.j
 import { createCustomApiHostBridge } from '../modules/custom-api-bridge.js';
 import { createCustomSwRecoveryController } from '../modules/custom-sw-recovery.js';
 import { DEFAULT_PROVIDER_IDS } from '../modules/provider-defaults.js';
+import { isFirefoxExtension } from '../modules/browser-env.js';
+import { FIREFOX_SESSION_FRAME_RULES_SYNC_ACTION } from '../modules/firefox-frame-rules.js';
+import {
+  getMissingFirefoxHostPermissions,
+  requestFirefoxHostPermissions
+} from '../modules/firefox-permissions.js';
 import { GROK_WEBSOCKET_COOKIE_SYNC_ACTION } from '../modules/grok-websocket-cookies.js';
 import {
   EMBEDDED_FRAME_COOKIE_SYNC_ACTION,
@@ -253,13 +259,74 @@ let lastWrittenSlotsSignature = '';
 let lastWrittenProviderOrderSignature = '';
 let hasExternalOrderChange = false;
 
-// Inline SVG icons keep `.material-symbols-outlined` subset checks and DOM span queries clean.
-const DRAG_HANDLE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
-const MUTE_ACTIVE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
-const MUTE_MUTED_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>';
-const MAXIMIZE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6h-2V7.41l-4.29 4.3-1.42-1.42L16.59 6H14V4zM4 14h2v2.59l4.29-4.3 1.42 1.42L7.41 18H10v2H4v-6z"/></svg>';
-const RESTORE_ICON_SVG = '<svg class="panel-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 5.41L15.41 10H18v2h-6V6h2v2.59L18.59 4 20 5.41zM4 18.59L8.59 14H6v-2h6v6h-2v-2.59L5.41 20 4 18.59z"/></svg>';
-const CHIP_MUTED_ICON_SVG = '<svg class="panel-selector-mute-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>';
+// Inline SVG icon descriptors keep `.material-symbols-outlined` subset checks and DOM span queries clean without innerHTML.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const DRAG_HANDLE_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-icon-svg',
+  circles: Object.freeze([
+    [9, 6, 1.6], [15, 6, 1.6],
+    [9, 12, 1.6], [15, 12, 1.6],
+    [9, 18, 1.6], [15, 18, 1.6]
+  ])
+});
+const MUTE_ACTIVE_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-icon-svg',
+  path: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'
+});
+const MUTE_MUTED_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-icon-svg',
+  path: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z'
+});
+const MAXIMIZE_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-icon-svg',
+  path: 'M14 4h6v6h-2V7.41l-4.29 4.3-1.42-1.42L16.59 6H14V4zM4 14h2v2.59l4.29-4.3 1.42 1.42L7.41 18H10v2H4v-6z'
+});
+const RESTORE_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-icon-svg',
+  path: 'M20 5.41L15.41 10H18v2h-6V6h2v2.59L18.59 4 20 5.41zM4 18.59L8.59 14H6v-2h6v6h-2v-2.59L5.41 20 4 18.59z'
+});
+const CHIP_MUTED_ICON_SPEC = Object.freeze({
+  kind: 'svg',
+  className: 'panel-selector-mute-svg',
+  path: MUTE_MUTED_ICON_SPEC.path
+});
+
+function createIconElement(iconSpec) {
+  if (typeof iconSpec === 'string') {
+    const parsed = new DOMParser().parseFromString(iconSpec, 'text/html');
+    const el = parsed.body.firstElementChild;
+    return el ? document.importNode(el, true) : document.createElement('span');
+  }
+
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', iconSpec.className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+
+  if (iconSpec.path) {
+    const pathEl = document.createElementNS(SVG_NS, 'path');
+    pathEl.setAttribute('d', iconSpec.path);
+    svg.appendChild(pathEl);
+  }
+
+  if (Array.isArray(iconSpec.circles)) {
+    for (const [cx, cy, r] of iconSpec.circles) {
+      const circleEl = document.createElementNS(SVG_NS, 'circle');
+      circleEl.setAttribute('cx', String(cx));
+      circleEl.setAttribute('cy', String(cy));
+      circleEl.setAttribute('r', String(r));
+      svg.appendChild(circleEl);
+    }
+  }
+
+  return svg;
+}
 
 function getResolvedHostTheme() {
   return isDarkThemeActive() ? 'dark' : 'light';
@@ -407,8 +474,17 @@ async function init() {
     }
   });
 
+  // On Firefox, ensure Quad-Locked Session DNR rules are active for this tab
+  // before any panel iframe starts navigating.
+  if (isFirefoxExtension()) {
+    await requestFirefoxFrameRulesSync();
+  }
+
   // Initialize panels
   await initializePanels();
+
+  // Setup Firefox first-use host permissions prompt if needed
+  await setupFirefoxPermissionsBanner();
 
   // Setup event listeners
   setupEventListeners();
@@ -504,6 +580,96 @@ function isCustomWebProvider(providerId) {
 function requiresOptionalProviderAccessSync(providerId) {
   const descriptor = getProviderDescriptor(providerId);
   return descriptor?.access === 'optional' || descriptor?.access === 'custom';
+}
+
+async function requestFirefoxFrameRulesSync() {
+  if (!isFirefoxExtension() || !chrome?.runtime?.sendMessage) {
+    return;
+  }
+  try {
+    const response = await chrome.runtime.sendMessage({
+      action: FIREFOX_SESSION_FRAME_RULES_SYNC_ACTION
+    });
+    if (response && response.success === false) {
+      console.warn('[Multi-Panel] Firefox session frame rules sync failed:', response.error);
+    }
+  } catch (error) {
+    console.warn('[Multi-Panel] Firefox session frame rules sync failed:', error);
+  }
+}
+
+let firefoxPermissionsBannerDismissed = false;
+let cachedFirefoxMissingOrigins = [];
+let cachedFirefoxMissingProviderIds = [];
+
+async function refreshFirefoxPermissionsBanner() {
+  const banner = document.getElementById('firefox-permissions-banner');
+  if (!banner) {
+    return;
+  }
+  if (!isFirefoxExtension() || firefoxPermissionsBannerDismissed) {
+    banner.hidden = true;
+    return;
+  }
+  const activeProviderIds = [...new Set(panels.map((p) => p.providerId).filter(Boolean))];
+  const { missingOrigins, missingProviderIds } = await getMissingFirefoxHostPermissions(activeProviderIds);
+  cachedFirefoxMissingOrigins = missingOrigins;
+  cachedFirefoxMissingProviderIds = missingProviderIds;
+  banner.hidden = missingOrigins.length === 0;
+}
+
+async function setupFirefoxPermissionsBanner() {
+  const banner = document.getElementById('firefox-permissions-banner');
+  const grantBtn = document.getElementById('firefox-grant-permissions-btn');
+  const dismissBtn = document.getElementById('firefox-dismiss-permissions-btn');
+  if (!banner || !grantBtn) {
+    return;
+  }
+  if (!isFirefoxExtension()) {
+    banner.hidden = true;
+    return;
+  }
+
+  await refreshFirefoxPermissionsBanner();
+
+  if (grantBtn.dataset.firefoxPermBound !== 'true') {
+    grantBtn.dataset.firefoxPermBound = 'true';
+    grantBtn.addEventListener('click', () => {
+      const originsToRequest = [...cachedFirefoxMissingOrigins];
+      const providerIdsToReload = new Set(cachedFirefoxMissingProviderIds);
+      if (originsToRequest.length === 0) {
+        banner.hidden = true;
+        return;
+      }
+      // Invoke permissions.request synchronously inside the click handler so
+      // Firefox preserves user input activation.
+      requestFirefoxHostPermissions(originsToRequest)
+        .then(async (granted) => {
+          await refreshFirefoxPermissionsBanner();
+          if (granted) {
+            await requestFirefoxFrameRulesSync();
+            showToast(t('firefoxPermissionsGrantedMsg'));
+            for (const panel of panels) {
+              if (providerIdsToReload.has(panel.providerId)) {
+                const iframe = document.getElementById(panel.id)?.querySelector('iframe');
+                if (iframe && iframe.src) {
+                  iframe.src = iframe.src;
+                }
+              }
+            }
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
+  if (dismissBtn && dismissBtn.dataset.firefoxPermBound !== 'true') {
+    dismissBtn.dataset.firefoxPermBound = 'true';
+    dismissBtn.addEventListener('click', () => {
+      firefoxPermissionsBannerDismissed = true;
+      banner.hidden = true;
+    });
+  }
 }
 
 async function requestOptionalProviderAccessSync() {
@@ -683,11 +849,11 @@ function createProviderIconImage(provider, className = '') {
   return img;
 }
 
-function createIconButtonWithMarkup(className, title, staticIconMarkup) {
+function createIconButton(className, title, iconSpec) {
   const button = document.createElement('button');
   button.className = className;
   button.title = title;
-  button.innerHTML = staticIconMarkup;
+  button.appendChild(createIconElement(iconSpec));
   return button;
 }
 
@@ -830,7 +996,7 @@ function syncPanelMutedVisual(panelEl, panelId) {
     muteBtn.setAttribute('aria-label', label);
     muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     muteBtn.classList.toggle('active', muted);
-    muteBtn.innerHTML = muted ? MUTE_MUTED_ICON_SVG : MUTE_ACTIVE_ICON_SVG;
+    muteBtn.replaceChildren(createIconElement(muted ? MUTE_MUTED_ICON_SPEC : MUTE_ACTIVE_ICON_SPEC));
   }
 
   const badgeEl = panelEl.querySelector('.panel-muted-badge');
@@ -907,7 +1073,7 @@ function syncPanelMaximizeButton(panelEl, isMaximized) {
   btn.setAttribute('aria-label', label);
   btn.setAttribute('aria-pressed', isMaximized ? 'true' : 'false');
   btn.classList.toggle('active', isMaximized);
-  btn.innerHTML = isMaximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG;
+  btn.replaceChildren(createIconElement(isMaximized ? RESTORE_ICON_SPEC : MAXIMIZE_ICON_SPEC));
 }
 
 function canReorderPanels() {
@@ -1540,10 +1706,10 @@ function populatePanelHeaderRight(
   const muteLabel = muted
     ? getLocalizedText('panelUnmuteTitle', 'Unmute panel (include in Send All & Share)')
     : getLocalizedText('panelMuteTitle', 'Mute panel (exclude from Send All & Share)');
-  const muteBtn = createIconButtonWithMarkup(
+  const muteBtn = createIconButton(
     muted ? 'mute-panel-btn active' : 'mute-panel-btn',
     muteLabel,
-    muted ? MUTE_MUTED_ICON_SVG : MUTE_ACTIVE_ICON_SVG
+    muted ? MUTE_MUTED_ICON_SPEC : MUTE_ACTIVE_ICON_SPEC
   );
   muteBtn.type = 'button';
   muteBtn.setAttribute('aria-label', muteLabel);
@@ -1554,10 +1720,10 @@ function populatePanelHeaderRight(
   const maximizeLabel = maximized
     ? getLocalizedText('panelRestoreTitle', 'Restore panel')
     : getLocalizedText('panelMaximizeTitle', 'Maximize panel');
-  const maximizeBtn = createIconButtonWithMarkup(
+  const maximizeBtn = createIconButton(
     maximized ? 'maximize-panel-btn active' : 'maximize-panel-btn',
     maximizeLabel,
-    maximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG
+    maximized ? RESTORE_ICON_SPEC : MAXIMIZE_ICON_SPEC
   );
   maximizeBtn.type = 'button';
   maximizeBtn.setAttribute('aria-label', maximizeLabel);
@@ -1567,7 +1733,7 @@ function populatePanelHeaderRight(
   const descriptor = getProviderDescriptor(providerId);
   if (descriptor?.topLevelUrl !== null) {
     const copyLinkLabel = getLocalizedText('copyPanelLinkTitle', 'Copy chat link');
-    const copyLinkBtn = createIconButtonWithMarkup(
+    const copyLinkBtn = createIconButton(
       'copy-panel-link-btn',
       copyLinkLabel,
       '<span class="material-symbols-outlined">content_copy</span>'
@@ -1576,7 +1742,7 @@ function populatePanelHeaderRight(
     copyLinkBtn.setAttribute('aria-label', copyLinkLabel);
     children.push(
       copyLinkBtn,
-      createIconButtonWithMarkup(
+      createIconButton(
         'open-provider-top-level-btn',
         getLocalizedText('openProviderTopLevelTitle', 'Open in new tab'),
         '<span class="material-symbols-outlined">open_in_new</span>'
@@ -1584,12 +1750,12 @@ function populatePanelHeaderRight(
     );
   }
   children.push(
-    createIconButtonWithMarkup(
+    createIconButton(
       'refresh-panel-btn',
       'Refresh',
       '<span class="material-symbols-outlined">refresh</span>'
     ),
-    createIconButtonWithMarkup(
+    createIconButton(
       'switch-provider-btn',
       'Switch Provider',
       '<span class="material-symbols-outlined">swap_horiz</span>'
@@ -3414,6 +3580,9 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
   if (saveConfig && requiresOptionalProviderAccessSync(providerId)) {
     await requestOptionalProviderAccessSync();
   }
+  if (saveConfig && isFirefoxExtension()) {
+    await requestFirefoxFrameRulesSync();
+  }
   if (providerId === 'grok') {
     await requestGrokWebSocketCookieSync();
   }
@@ -3480,10 +3649,10 @@ async function addPanel(providerId, { saveConfig = true, geminiAccountIndex } = 
   const headerLeftEl = document.createElement('div');
   headerLeftEl.className = 'panel-header-left';
   const dragHandleLabel = getLocalizedText('panelDragHandleTitle', 'Drag to reorder panel');
-  const dragHandleBtn = createIconButtonWithMarkup(
+  const dragHandleBtn = createIconButton(
     'panel-drag-handle',
     dragHandleLabel,
-    DRAG_HANDLE_ICON_SVG
+    DRAG_HANDLE_ICON_SPEC
   );
   dragHandleBtn.type = 'button';
   dragHandleBtn.setAttribute('aria-label', dragHandleLabel);
@@ -3689,6 +3858,9 @@ async function switchPanelProvider(panelId, newProviderId) {
   if (requiresOptionalProviderAccessSync(newProviderId)) {
     await requestOptionalProviderAccessSync();
   }
+  if (isFirefoxExtension()) {
+    await requestFirefoxFrameRulesSync();
+  }
 
   if (newProviderId === 'grok') {
     await requestGrokWebSocketCookieSync();
@@ -3794,16 +3966,14 @@ function updatePanelSelectors() {
 
     toggleBtn.append(icon, nameSpan);
     if (muted) {
-      const muteIconTemplate = document.createElement('template');
-      muteIconTemplate.innerHTML = CHIP_MUTED_ICON_SVG;
-      toggleBtn.appendChild(muteIconTemplate.content.firstElementChild);
+      toggleBtn.appendChild(createIconElement(CHIP_MUTED_ICON_SPEC));
     }
 
     toggleBtn.addEventListener('click', () => {
       togglePanelMuted(panel.id);
     });
 
-    const removeBtn = createIconButtonWithMarkup(
+    const removeBtn = createIconButton(
       'remove-panel',
       'Remove panel',
       '<span class="material-symbols-outlined">close</span>'
@@ -6022,8 +6192,16 @@ async function loadCategoryFilter() {
     const prompts = await getAllPrompts();
     const categories = [...new Set(prompts.map(p => p.category).filter(Boolean))];
 
-    categorySelect.innerHTML = '<option value="">All Categories</option>' +
-      categories.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = 'All Categories';
+    const categoryOptions = categories.map((cat) => {
+      const option = document.createElement('option');
+      option.value = cat;
+      option.textContent = cat;
+      return option;
+    });
+    categorySelect.replaceChildren(allOption, ...categoryOptions);
   } catch (error) {
     console.error('Error loading categories:', error);
   }
@@ -6055,51 +6233,83 @@ async function renderPromptList(searchQuery = '') {
     }
 
     if (prompts.length === 0) {
-      promptList.innerHTML = `
-        <div class="prompt-empty">
-          <span class="material-symbols-outlined">auto_awesome</span>
-          <p>${searchQuery ? 'No matching prompts' : 'No prompts available'}</p>
-        </div>
-      `;
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'prompt-empty';
+      const iconEl = createIconElement('<span class="material-symbols-outlined">auto_awesome</span>');
+      const msgEl = document.createElement('p');
+      msgEl.textContent = searchQuery ? 'No matching prompts' : 'No prompts available';
+      emptyEl.append(iconEl, msgEl);
+      promptList.replaceChildren(emptyEl);
       return;
     }
 
-    promptList.innerHTML = prompts.slice(0, 30).map(prompt => `
-      <div class="prompt-item-modal" data-id="${prompt.id}">
-        ${prompt.isFavorite ? '<div class="prompt-item-favorite"><span class="material-symbols-outlined filled">star</span></div>' : ''}
-        <div class="prompt-item-modal-title">${escapeHtml(prompt.title)}</div>
-        <div class="prompt-item-modal-preview">${escapeHtml(prompt.content.substring(0, 150))}${prompt.content.length > 150 ? '...' : ''}</div>
-        <div class="prompt-item-meta-row">
-          ${prompt.category ? `<span class="prompt-item-category">${escapeHtml(prompt.category)}</span>` : ''}
-          ${prompt.variables && prompt.variables.length > 0 ? `
-            <div class="prompt-item-variables">
-              ${prompt.variables.slice(0, 3).map(v => `<span class="prompt-variable-tag">{${escapeHtml(v)}}</span>`).join('')}
-              ${prompt.variables.length > 3 ? `<span class="prompt-variable-tag">+${prompt.variables.length - 3}</span>` : ''}
-            </div>
-          ` : ''}
-        </div>
-      </div>
-    `).join('');
+    const fragment = document.createDocumentFragment();
+    for (const prompt of prompts.slice(0, 30)) {
+      const itemEl = document.createElement('div');
+      itemEl.className = 'prompt-item-modal';
+      itemEl.dataset.id = String(prompt.id);
 
-    // Add click handlers
-    promptList.querySelectorAll('.prompt-item-modal').forEach(item => {
-      item.addEventListener('click', async () => {
-        const promptId = parseInt(item.dataset.id);
-        const prompt = prompts.find(p => p.id === promptId);
-        if (prompt) {
-          await selectPrompt(prompt);
+      if (prompt.isFavorite) {
+        const favEl = document.createElement('div');
+        favEl.className = 'prompt-item-favorite';
+        favEl.appendChild(createIconElement('<span class="material-symbols-outlined filled">star</span>'));
+        itemEl.appendChild(favEl);
+      }
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'prompt-item-modal-title';
+      titleEl.textContent = prompt.title;
+      itemEl.appendChild(titleEl);
+
+      const previewEl = document.createElement('div');
+      previewEl.className = 'prompt-item-modal-preview';
+      previewEl.textContent =
+        prompt.content.substring(0, 150) + (prompt.content.length > 150 ? '...' : '');
+      itemEl.appendChild(previewEl);
+
+      const metaRowEl = document.createElement('div');
+      metaRowEl.className = 'prompt-item-meta-row';
+      if (prompt.category) {
+        const categoryEl = document.createElement('span');
+        categoryEl.className = 'prompt-item-category';
+        categoryEl.textContent = prompt.category;
+        metaRowEl.appendChild(categoryEl);
+      }
+      if (prompt.variables && prompt.variables.length > 0) {
+        const varsEl = document.createElement('div');
+        varsEl.className = 'prompt-item-variables';
+        for (const v of prompt.variables.slice(0, 3)) {
+          const tagEl = document.createElement('span');
+          tagEl.className = 'prompt-variable-tag';
+          tagEl.textContent = `{${v}}`;
+          varsEl.appendChild(tagEl);
         }
+        if (prompt.variables.length > 3) {
+          const moreEl = document.createElement('span');
+          moreEl.className = 'prompt-variable-tag';
+          moreEl.textContent = `+${prompt.variables.length - 3}`;
+          varsEl.appendChild(moreEl);
+        }
+        metaRowEl.appendChild(varsEl);
+      }
+      itemEl.appendChild(metaRowEl);
+
+      itemEl.addEventListener('click', async () => {
+        await selectPrompt(prompt);
       });
-      
-      // Double click to edit
-      item.addEventListener('dblclick', async () => {
-        const promptId = parseInt(item.dataset.id);
-        openPromptEditor(promptId);
+      itemEl.addEventListener('dblclick', async () => {
+        openPromptEditor(prompt.id);
       });
-    });
+
+      fragment.appendChild(itemEl);
+    }
+    promptList.replaceChildren(fragment);
   } catch (error) {
     console.error('Error loading prompts:', error);
-    promptList.innerHTML = '<div class="prompt-empty">Failed to load prompts</div>';
+    const errorEl = document.createElement('div');
+    errorEl.className = 'prompt-empty';
+    errorEl.textContent = 'Failed to load prompts';
+    promptList.replaceChildren(errorEl);
   }
 }
 
@@ -6125,12 +6335,23 @@ function showVariableModal(prompt) {
   const modal = document.getElementById('variable-modal');
   const inputsContainer = document.getElementById('variable-inputs');
 
-  inputsContainer.innerHTML = prompt.variables.map(variable => `
-    <div class="variable-input-group">
-      <label for="var-${escapeHtml(variable)}">${escapeHtml(variable)}</label>
-      <input type="text" id="var-${escapeHtml(variable)}" data-variable="${escapeHtml(variable)}" placeholder="Enter value for ${escapeHtml(variable)}">
-    </div>
-  `).join('');
+  const fragment = document.createDocumentFragment();
+  for (const variable of prompt.variables) {
+    const groupEl = document.createElement('div');
+    groupEl.className = 'variable-input-group';
+    const labelEl = document.createElement('label');
+    const inputId = `var-${variable}`;
+    labelEl.htmlFor = inputId;
+    labelEl.textContent = variable;
+    const inputEl = document.createElement('input');
+    inputEl.type = 'text';
+    inputEl.id = inputId;
+    inputEl.dataset.variable = variable;
+    inputEl.placeholder = `Enter value for ${variable}`;
+    groupEl.append(labelEl, inputEl);
+    fragment.appendChild(groupEl);
+  }
+  inputsContainer.replaceChildren(fragment);
 
   modal.style.display = 'flex';
 

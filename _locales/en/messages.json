@@ -1363,5 +1363,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "Panels per page updated"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Site access needed in Firefox"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox requires your permission to load AI sites side by side and keep your sessions signed in."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "Grant Site Access"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "Later"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "Site access granted. Reloading panels…"
   }
 }

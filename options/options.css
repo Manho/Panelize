@@ -2450,3 +2450,46 @@ select:disabled {
     transition: none !important;
   }
 }
+
+.firefox-permissions-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-border);
+}
+
+.firefox-permissions-banner[hidden] {
+  display: none;
+}
+
+.firefox-permissions-icon {
+  color: var(--accent);
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.firefox-permissions-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.firefox-permissions-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+
+.firefox-permissions-desc {
+  font-size: 13px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.firefox-permissions-actions {
+  flex-shrink: 0;
+}

@@ -1,3 +1,4 @@
+import { isFirefoxExtension } from './browser-env.js';
 import { getExtensionTopDomains } from './grok-websocket-cookies.js';
 
 /**
@@ -27,7 +28,7 @@ export function isScopedStaticRuleId(id) {
 }
 
 export function supportsScopedFrameRules() {
-  return getExtensionTopDomains() !== null;
+  return isFirefoxExtension() || getExtensionTopDomains() !== null;
 }
 
 export function restrictRuleToTopDomains(rule, topDomains) {
@@ -170,6 +171,28 @@ export async function syncFrameHeaderRulesWithStatus({
     isManagedCustomRuleId(id)
   );
   const rulesetControl = Boolean(dnr.getEnabledRulesets && dnr.updateEnabledRulesets);
+
+  // CRITICAL (Firefox MV3): Never re-enable the unscoped global static
+  // `bypass_headers` ruleset or install unscoped dynamic frame rules on Firefox.
+  // Firefox uses Quad-Locked Session DNR (modules/firefox-frame-rules.js) for
+  // sub_frame headers; only custom API xmlhttprequest Origin rules remain in
+  // dynamic rules.
+  if (isFirefoxExtension()) {
+    if (rulesetControl) {
+      try {
+        if (await isStaticFrameRulesetEnabled()) {
+          await chrome.declarativeNetRequest.updateEnabledRulesets({
+            disableRulesetIds: [STATIC_FRAME_RULESET_ID]
+          });
+        }
+      } catch {
+        // Firefox manifest omits static bypass_headers ruleset
+      }
+    }
+    await applyManagedDynamicRules(customApiOriginRules, isManagedId);
+    return { scopedInstalled: true };
+  }
+
   const topDomains = getExtensionTopDomains();
 
   if (!rulesetControl) {

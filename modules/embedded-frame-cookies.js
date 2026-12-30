@@ -1,3 +1,4 @@
+import { getExtensionOrigin, isFirefoxExtension } from './browser-env.js';
 import { isCustomProviderId, loadCustomProviders } from './custom-providers.js';
 import {
   hasOptionalProviderCompanionCookiePermission,
@@ -33,8 +34,14 @@ export function computeCookieValueDigest(value) {
 }
 
 export function getExtensionPartitionKey() {
+  if (typeof chrome === 'undefined') {
+    return null;
+  }
+  if (isFirefoxExtension()) {
+    const extOrigin = getExtensionOrigin();
+    return extOrigin ? { topLevelSite: extOrigin } : null;
+  }
   if (
-    typeof chrome === 'undefined' ||
     typeof chrome?.runtime?.id !== 'string' ||
     !/^[a-z0-9_-]+$/i.test(chrome.runtime.id)
   ) {
@@ -63,6 +70,9 @@ export function getEmbeddedFrameCookieSyncOrigin(providerId) {
 }
 
 export function requiresEmbeddedFrameCookieSync(providerId) {
+  if (isFirefoxExtension()) {
+    return false;
+  }
   return getEmbeddedFrameCookieSyncOrigin(providerId) !== null;
 }
 
@@ -114,6 +124,9 @@ export function cookieMatchesHostname(cookieDomain, hostOnly, hostname) {
  * @returns {boolean}
  */
 export function isEmbeddedFrameTopLevelCookieChange(changeInfo) {
+  if (isFirefoxExtension()) {
+    return false;
+  }
   const cookie = changeInfo?.cookie;
   if (!cookie || typeof cookie.name !== 'string' || cookie.name.length === 0) {
     return false;
@@ -697,6 +710,11 @@ function buildReconcileResult(nextPendingCleanups = {}) {
 }
 
 export async function reconcileEmbeddedFrameCookies() {
+  // Firefox/Gecko provides native first-party cookie exemption for extension
+  // iframes once host_permissions are granted; skip Chromium CHIPS mirroring.
+  if (isFirefoxExtension()) {
+    return buildReconcileResult();
+  }
   if (typeof chrome === 'undefined' || !chrome?.cookies?.getAll || !chrome?.cookies?.set) {
     return buildReconcileResult();
   }

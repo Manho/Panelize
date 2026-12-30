@@ -1342,5 +1342,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "每頁顯示面板數已更新"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Firefox 需要網站存取權限"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox 需要您的授權才能並排載入 AI 網站並保持登入狀態。"
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "授予網站存取權限"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "稍後"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "已授予網站存取權限，正在重新載入面板…"
   }
 }

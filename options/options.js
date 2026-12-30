@@ -83,8 +83,23 @@ import {
   checkForUpdates
 } from '../modules/version-checker.js';
 import {
+  getExtensionInitiatorDomain,
+  isFirefoxExtension,
+  normalizePermissionOrigin,
+  normalizePermissionOrigins
+} from '../modules/browser-env.js';
+import {
+  getMissingFirefoxHostPermissions,
+  requestFirefoxHostPermissions
+} from '../modules/firefox-permissions.js';
+import {
+  isEdgeBrowser as detectEdgeBrowser,
+  openBrowserShortcutSettings
+} from '../modules/shortcut-settings.js';
+import {
   t,
   translatePage,
+  renderSafeLocalizedHtml,
   getCurrentLanguage,
   getTranslationLocale,
   initializeLanguage
@@ -351,9 +366,9 @@ export function isOriginUsedByAnyProvider(origin, { excludeProviderId = null } =
 
 function getCustomRequestPermissionOrigins(origin, isApiKind) {
   if (isApiKind) {
-    return [`${origin}/*`];
+    return normalizePermissionOrigins([`${origin}/*`]);
   }
-  return [`${origin}/*`, ...getCompanionCookiePermissionOrigins(origin)];
+  return normalizePermissionOrigins([`${origin}/*`, ...getCompanionCookiePermissionOrigins(origin)]);
 }
 
 function originPatternCovers(broadPattern, narrowPattern) {
@@ -432,7 +447,8 @@ async function filterGrantedPermissionOrigins(origins) {
   }
   const granted = [];
   for (const pattern of origins) {
-    const hasGrant = await chrome.permissions.contains({ origins: [pattern] }).catch(() => false);
+    const queryPattern = normalizePermissionOrigin(pattern);
+    const hasGrant = await chrome.permissions.contains({ origins: [queryPattern] }).catch(() => false);
     if (hasGrant) {
       granted.push(pattern);
     }
@@ -469,8 +485,8 @@ async function resolvePermissionOriginsToRevoke(
 
 async function withTemporaryOriginStripSessionRule(origin, fn) {
   const dnr = chrome?.declarativeNetRequest;
-  const extensionId = chrome?.runtime?.id;
-  if (typeof dnr?.updateSessionRules !== 'function' || !extensionId || !origin) {
+  const extensionDomain = getExtensionInitiatorDomain();
+  if (typeof dnr?.updateSessionRules !== 'function' || !extensionDomain || !origin) {
     return fn();
   }
   const ruleId = 19950 + (sessionModelsRuleSeq++ % 40);
@@ -488,7 +504,7 @@ async function withTemporaryOriginStripSessionRule(origin, fn) {
           },
           condition: {
             urlFilter: `|${origin}/`,
-            initiatorDomains: [extensionId],
+            initiatorDomains: [extensionDomain],
             resourceTypes: ['xmlhttprequest', 'other']
           }
         }
@@ -527,7 +543,7 @@ async function cleanupUnusedProbedOrigins({ keepOrigin = null } = {}) {
       continue;
     }
     if (!isOriginUsedByAnyProvider(origin) && chrome?.permissions?.remove) {
-      await chrome.permissions.remove({ origins: [`${origin}/*`] }).catch(() => {});
+      await chrome.permissions.remove({ origins: [normalizePermissionOrigin(`${origin}/*`)] }).catch(() => {});
     }
   }
 }
@@ -787,7 +803,7 @@ function createModelComboboxController({
     }
 
     const expectedModelsUrl = resolveModelsUrl(urlCheck.endpointUrl);
-    const permissionOrigin = `${urlCheck.origin}/*`;
+    const permissionOrigin = normalizePermissionOrigin(`${urlCheck.origin}/*`);
     let permissionPromise;
     if (interactive) {
       // Must invoke chrome.permissions.request synchronously before any await
@@ -2066,7 +2082,9 @@ async function handleInlineEditSubmit(event, inlineState) {
       // Preserve legacy HTTPS-only grants when the user declines only the
       // companion non-Secure cookie permission.
       granted = Boolean(
-        await chrome.permissions.contains({ origins: [`${urlCheck.origin}/*`] }).catch(() => false)
+        await chrome.permissions
+          .contains({ origins: [normalizePermissionOrigin(`${urlCheck.origin}/*`)] })
+          .catch(() => false)
       );
     }
 
@@ -2389,7 +2407,9 @@ export async function handleCustomProviderFormSubmit(event) {
 
     if (!granted && chrome?.permissions?.contains) {
       granted = Boolean(
-        await chrome.permissions.contains({ origins: [`${urlCheck.origin}/*`] }).catch(() => false)
+        await chrome.permissions
+          .contains({ origins: [normalizePermissionOrigin(`${urlCheck.origin}/*`)] })
+          .catch(() => false)
       );
     }
 
@@ -2865,23 +2885,17 @@ function getProviderDisplayOrder(settings) {
 }
 
 function isEdgeBrowser() {
-  const uaData = navigator.userAgentData;
-  if (uaData && Array.isArray(uaData.brands)) {
-    return uaData.brands.some(brand => /Edge/i.test(brand.brand));
-  }
-  return navigator.userAgent.includes('Edg/');
+  return detectEdgeBrowser(navigator);
 }
 
 function openShortcutSettings(browserOverride) {
-  const isEdge = browserOverride === 'edge' || (browserOverride !== 'chrome' && isEdgeBrowser());
-  const url = isEdge ? 'edge://extensions/shortcuts' : 'chrome://extensions/shortcuts';
-
-  try {
-    chrome.tabs.create({ url });
-  } catch (error) {
-    // Fallback to window.open if chrome.tabs unavailable
-    window.open(url, '_blank');
-  }
+  return openBrowserShortcutSettings({
+    extensionApi: chrome,
+    browserApi: globalThis.browser,
+    navigatorLike: navigator,
+    browserOverride,
+    openWindow: (url) => window.open(url, '_blank')
+  });
 }
 
 function getExtensionResourceUrl(path) {
@@ -2906,6 +2920,52 @@ function getPromptGuidePath(locale) {
   };
 
   return guidePaths[locale] || guidePaths.en;
+}
+
+async function setupFirefoxPermissionsBanner() {
+  const banner = document.getElementById('firefox-permissions-banner');
+  const grantBtn = document.getElementById('firefox-grant-permissions-btn');
+  if (!banner || !grantBtn) {
+    return;
+  }
+
+  if (!isFirefoxExtension()) {
+    banner.hidden = true;
+    return;
+  }
+
+  let cachedMissingOrigins = [];
+
+  const refreshBanner = async () => {
+    const settings = await getSettings();
+    const enabledIds = getEnabledProvidersOrDefault(settings);
+    const { missingOrigins } = await getMissingFirefoxHostPermissions(enabledIds);
+    cachedMissingOrigins = missingOrigins;
+    banner.hidden = missingOrigins.length === 0;
+  };
+
+  await refreshBanner();
+
+  if (grantBtn.dataset.firefoxPermBound !== 'true') {
+    grantBtn.dataset.firefoxPermBound = 'true';
+    grantBtn.addEventListener('click', () => {
+      if (cachedMissingOrigins.length === 0) {
+        banner.hidden = true;
+        return;
+      }
+      // Invoke permissions.request synchronously inside the click handler so
+      // Firefox preserves user input activation.
+      requestFirefoxHostPermissions(cachedMissingOrigins)
+        .then(async (granted) => {
+          await refreshBanner();
+          if (granted) {
+            await requestOptionalProviderAccessSync();
+            showStatus('success', t('firefoxPermissionsGrantedMsg'));
+          }
+        })
+        .catch(() => {});
+    });
+  }
 }
 
 function setupShortcutHelpers() {
@@ -3042,6 +3102,7 @@ async function init() {
   const isFromWebStore = await hideUpdateCheckingIfNeeded();
   await loadVersionDisplay(!isFromWebStore);  // T073: Load and display version info
   await renderProviderList();
+  await setupFirefoxPermissionsBanner();
   setupEventListeners();
   setupStorageChangeListener();
   setupPermissionChangeListeners();
@@ -4747,7 +4808,7 @@ async function performVersionCheck() {
     } else if (result.updateAvailable) {
       const latest = result.latestVersion;
       const current = result.currentVersion;
-      statusDiv.innerHTML = t('msgUpdateStatusAvailable', [latest, current]);
+      renderSafeLocalizedHtml(statusDiv, t('msgUpdateStatusAvailable', [latest, current]));
       statusDiv.className = 'update-status update-available';
       statusDiv.style.display = 'block';
       showStatus('success', t('msgUpdateAvailable'));

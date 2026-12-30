@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "1画面あたりのパネル数を更新しました"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Firefox でサイトへのアクセス許可が必要です"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "AI サイトを並べて表示し、ログイン状態を維持するには Firefox でのアクセス許可が必要です。"
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "サイトアクセスを許可"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "後で"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "サイトへのアクセスが許可されました。パネルを再読み込みしています…"
   }
 }

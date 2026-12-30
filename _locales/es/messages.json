@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "Paneles por página actualizados"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Se necesita acceso a los sitios en Firefox"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox requiere tu permiso para cargar sitios de IA en paralelo y mantener tus sesiones iniciadas."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "Conceder acceso a sitios"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "Más tarde"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "Acceso concedido. Recargando paneles…"
   }
 }

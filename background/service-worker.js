@@ -1,4 +1,10 @@
 import { notifyMessage } from '../modules/messaging.js';
+import { isFirefoxExtension } from '../modules/browser-env.js';
+import {
+  FIREFOX_SESSION_FRAME_RULES_SYNC_ACTION,
+  createFirefoxFrameRulesReconcileScheduler,
+  reconcileFirefoxFrameRules
+} from '../modules/firefox-frame-rules.js';
 import { t, initializeLanguage } from '../modules/i18n.js';
 import {
   CUSTOM_PROVIDERS_STORAGE_KEY,
@@ -164,14 +170,25 @@ const scheduleEmbeddedFrameCookieReconcile = createEmbeddedFrameCookieReconcileS
   }
 );
 
+const scheduleFirefoxFrameRulesReconcile = createFirefoxFrameRulesReconcileScheduler(
+  reconcileFirefoxFrameRules,
+  (error) => {
+    console.error('[Background] Failed to synchronize Firefox session frame rules:', error);
+  }
+);
+
 chrome.runtime.onInstalled.addListener(async (details) => {
   await migrateProviderSettingsForUpdate(details);
   if (details?.reason === 'update') {
     await removeDeprecatedClaudeModelMode();
   }
   await scheduleOptionalProviderReconcile();
-  await scheduleEmbeddedFrameCookieReconcile();
-  await scheduleGrokWebSocketCookieReconcile();
+  if (isFirefoxExtension()) {
+    await scheduleFirefoxFrameRulesReconcile();
+  } else {
+    await scheduleEmbeddedFrameCookieReconcile();
+    await scheduleGrokWebSocketCookieReconcile();
+  }
   await createContextMenus();
   await loadShortcutSetting();
   await loadOpenModeSetting();
@@ -179,8 +196,12 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 
 chrome.runtime.onStartup.addListener(async () => {
   await scheduleOptionalProviderReconcile();
-  await scheduleEmbeddedFrameCookieReconcile();
-  await scheduleGrokWebSocketCookieReconcile();
+  if (isFirefoxExtension()) {
+    await scheduleFirefoxFrameRulesReconcile();
+  } else {
+    await scheduleEmbeddedFrameCookieReconcile();
+    await scheduleGrokWebSocketCookieReconcile();
+  }
   await loadShortcutSetting();
   await loadOpenModeSetting();
 });
@@ -212,21 +233,29 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     openMode = changes.openMode.newValue || 'tab';
   }
 
-  if (namespace === 'sync' && changes.enabledProviders) {
+  if (namespace === 'sync' && (changes.enabledProviders || changes.multiPanelSlots)) {
     scheduleOptionalProviderReconcile().then(() => {
-      scheduleEmbeddedFrameCookieReconcile();
+      if (isFirefoxExtension()) {
+        return scheduleFirefoxFrameRulesReconcile();
+      }
+      return scheduleEmbeddedFrameCookieReconcile();
     });
-    scheduleGrokWebSocketCookieReconcile();
+    if (!isFirefoxExtension() && changes.enabledProviders) {
+      scheduleGrokWebSocketCookieReconcile();
+    }
   }
 
   if (namespace === 'local' && changes[CUSTOM_PROVIDERS_STORAGE_KEY]) {
     scheduleOptionalProviderReconcile().then(() => {
-      scheduleEmbeddedFrameCookieReconcile();
+      if (isFirefoxExtension()) {
+        return scheduleFirefoxFrameRulesReconcile();
+      }
+      return scheduleEmbeddedFrameCookieReconcile();
     });
   }
 });
 
-if (chrome.cookies?.onChanged) {
+if (chrome.cookies?.onChanged && !isFirefoxExtension()) {
   chrome.cookies.onChanged.addListener((changeInfo) => {
     if (isGrokWebSocketCookieChange(changeInfo)) {
       scheduleGrokWebSocketCookieReconcile();
@@ -239,6 +268,13 @@ if (chrome.cookies?.onChanged) {
 
 if (chrome.tabs?.onUpdated) {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (isFirefoxExtension()) {
+      if (changeInfo?.url || changeInfo?.status === 'complete' || changeInfo?.status === 'loading') {
+        scheduleFirefoxFrameRulesReconcile();
+      }
+      return;
+    }
+
     if (changeInfo?.status === 'loading') {
       handleGrokTabNavigationStart(tabId).catch((error) => {
         console.error('[Background] Failed to drop navigating tab from Grok cookie rule:', error);
@@ -252,6 +288,11 @@ if (chrome.tabs?.onUpdated) {
 
 if (chrome.tabs?.onRemoved) {
   chrome.tabs.onRemoved.addListener((tabId) => {
+    if (isFirefoxExtension()) {
+      scheduleFirefoxFrameRulesReconcile({ excludeTabIds: [tabId] });
+      return;
+    }
+
     handleGrokTabRemoved(tabId)
       .then((inRule) => {
         if (inRule) {
@@ -267,7 +308,10 @@ if (chrome.tabs?.onRemoved) {
 if (chrome.permissions?.onAdded) {
   chrome.permissions.onAdded.addListener(() => {
     scheduleOptionalProviderReconcile().then(() => {
-      scheduleEmbeddedFrameCookieReconcile();
+      if (isFirefoxExtension()) {
+        return scheduleFirefoxFrameRulesReconcile();
+      }
+      return scheduleEmbeddedFrameCookieReconcile();
     });
   });
 }
@@ -275,7 +319,10 @@ if (chrome.permissions?.onAdded) {
 if (chrome.permissions?.onRemoved) {
   chrome.permissions.onRemoved.addListener(() => {
     scheduleOptionalProviderReconcile().then(() => {
-      scheduleEmbeddedFrameCookieReconcile();
+      if (isFirefoxExtension()) {
+        return scheduleFirefoxFrameRulesReconcile();
+      }
+      return scheduleEmbeddedFrameCookieReconcile();
     });
   });
 }
@@ -415,6 +462,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // Keep channel open for async response
   }
 
+  if (message.action === FIREFOX_SESSION_FRAME_RULES_SYNC_ACTION) {
+    if (!isMultiPanelTopFrameSender(sender)) {
+      sendResponse({
+        success: false,
+        error: 'Firefox frame rule sync is only available to the Multi-Panel page'
+      });
+      return false;
+    }
+
+    scheduleFirefoxFrameRulesReconcile({ includeTabIds: [sender.tab.id] }).then(sendResponse);
+    return true;
+  }
+
   if (message.action === OPTIONAL_PROVIDER_ACCESS_SYNC_ACTION) {
     if (sender?.id !== chrome.runtime?.id) {
       sendResponse({
@@ -425,7 +485,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     scheduleOptionalProviderReconcile()
-      .then(() => scheduleEmbeddedFrameCookieReconcile())
+      .then(() => (isFirefoxExtension()
+        ? scheduleFirefoxFrameRulesReconcile()
+        : scheduleEmbeddedFrameCookieReconcile()))
       .then(
         () => sendResponse({ success: true }),
         (error) => sendResponse({ success: false, error: error?.message || String(error) })
@@ -442,6 +504,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
 
+    if (isFirefoxExtension()) {
+      sendResponse({
+        ok: true,
+        success: true,
+        hasPendingCleanup: false,
+        pendingCleanupCount: 0,
+        pendingCleanupsByOrigin: {}
+      });
+      return false;
+    }
+
     scheduleEmbeddedFrameCookieReconcile().then(sendResponse);
     return true;
   }
@@ -449,6 +522,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === GROK_WEBSOCKET_COOKIE_SYNC_ACTION) {
     if (!isMultiPanelTopFrameSender(sender)) {
       sendResponse({ success: false, error: 'Grok cookie sync is only available to the Multi-Panel page' });
+      return false;
+    }
+
+    if (isFirefoxExtension()) {
+      sendResponse({ success: true });
       return false;
     }
 

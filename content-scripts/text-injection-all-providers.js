@@ -3240,7 +3240,24 @@
     }
   }
 
+  function isGeckoXrayEnvironment() {
+    if (typeof EXTENSION_ORIGIN === 'string' && EXTENSION_ORIGIN.startsWith('moz-extension://')) {
+      return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.wrappedJSObject !== 'undefined') {
+      return true;
+    }
+    return typeof navigator !== 'undefined' && /\bFirefox\/\d+/i.test(navigator.userAgent || '');
+  }
+
   function dispatchSyntheticPlainTextPaste(element, text) {
+    if (isGeckoXrayEnvironment()) {
+      // Gecko's Xray boundary strips isolated-world DataTransfer payloads to ""
+      // when page paste listeners call clipboardData.getData('text/plain'),
+      // while still allowing preventDefault(). Skip synthetic paste on Firefox
+      // so callers fall through to Xray-safe execCommand('insertText') / beforeinput.
+      return false;
+    }
     if (typeof DataTransfer !== 'function' || typeof ClipboardEvent !== 'function') {
       return false;
     }

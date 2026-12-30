@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "Panels pro Seite aktualisiert"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Website-Zugriff in Firefox erforderlich"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox benötigt Ihre Erlaubnis, um KI-Websites nebeneinander zu laden und Sitzungen angemeldet zu halten."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "Website-Zugriff gewähren"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "Später"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "Website-Zugriff gewährt. Panels werden neu geladen…"
   }
 }
