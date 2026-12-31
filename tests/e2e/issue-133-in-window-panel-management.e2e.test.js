@@ -702,32 +702,50 @@ test.describe('Issue #133 In-Window Panel Management & Storage SSOT E2E', () => 
 
       await expect(page.locator('#panel-grid > .panel-item')).toHaveCount(4);
 
-      // Verify subtle theme-aware horizontal scrollbar on #panel-grid without changing scroll-snap-type
-      const lightScrollbarInfo = await page.evaluate(() => {
+      // Verify comfortable theme-aware horizontal scrollbar on #panel-grid without changing scroll-snap-type
+      const readScrollbarThemeState = () => page.evaluate(() => {
         const grid = document.getElementById('panel-grid');
         const style = getComputedStyle(grid);
+        const thumbStyle = getComputedStyle(grid, '::-webkit-scrollbar-thumb');
+        const trackStyle = getComputedStyle(grid, '::-webkit-scrollbar-track');
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;visibility:hidden;color:var(--grid-scrollbar-thumb);background-color:var(--grid-scrollbar-track);';
+        grid.appendChild(probe);
+        const probeStyle = getComputedStyle(probe);
+        const tokenThumbColor = probeStyle.color;
+        const tokenTrackColor = probeStyle.backgroundColor;
+        probe.remove();
         return {
           scrollWidth: grid.scrollWidth,
           clientWidth: grid.clientWidth,
           scrollbarWidth: style.scrollbarWidth,
-          scrollbarColor: style.scrollbarColor,
           scrollSnapType: style.scrollSnapType,
+          thumbColor: thumbStyle.backgroundColor,
+          trackColor: trackStyle.backgroundColor,
+          tokenThumbColor,
+          tokenTrackColor,
         };
       });
+
+      const lightScrollbarInfo = await readScrollbarThemeState();
       expect(lightScrollbarInfo.scrollWidth).toBeGreaterThan(lightScrollbarInfo.clientWidth);
-      expect(lightScrollbarInfo.scrollbarWidth).toBe('thin');
-      expect(lightScrollbarInfo.scrollbarColor).not.toBe('auto');
+      expect(lightScrollbarInfo.scrollbarWidth).toBe('auto');
+      expect(lightScrollbarInfo.thumbColor).not.toBe('');
+      expect(lightScrollbarInfo.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(lightScrollbarInfo.thumbColor).toBe(lightScrollbarInfo.tokenThumbColor);
+      expect(lightScrollbarInfo.trackColor).toBe(lightScrollbarInfo.tokenTrackColor);
       expect(lightScrollbarInfo.scrollSnapType).toContain('mandatory');
 
-      // Switch to dark theme and confirm scrollbar-color adapts cleanly
+      // Switch to dark theme and confirm ::-webkit-scrollbar-thumb & track computed styles adapt cleanly
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'dark');
       });
-      const darkScrollbarColor = await page.evaluate(() => (
-        getComputedStyle(document.getElementById('panel-grid')).scrollbarColor
-      ));
-      expect(darkScrollbarColor).not.toBe('auto');
-      expect(darkScrollbarColor).not.toBe(lightScrollbarInfo.scrollbarColor);
+      const darkScrollbarInfo = await readScrollbarThemeState();
+      expect(darkScrollbarInfo.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(darkScrollbarInfo.thumbColor).toBe(darkScrollbarInfo.tokenThumbColor);
+      expect(darkScrollbarInfo.trackColor).toBe(darkScrollbarInfo.tokenTrackColor);
+      expect(darkScrollbarInfo.thumbColor).not.toBe(lightScrollbarInfo.thumbColor);
+      expect(darkScrollbarInfo.trackColor).not.toBe(lightScrollbarInfo.trackColor);
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'light');
       });

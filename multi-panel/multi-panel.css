@@ -643,34 +643,56 @@ body.panel-reordering #panel-selectors .remove-panel {
   scroll-behavior: smooth;
   --grid-scrollbar-thumb: color-mix(in srgb, var(--accent) 35%, var(--ink-4));
   --grid-scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 62%, var(--ink-3));
+  --grid-scrollbar-thumb-active: color-mix(in srgb, var(--accent) 78%, var(--ink-2));
   --grid-scrollbar-track: var(--paper);
-  scrollbar-width: thin;
+  scrollbar-width: auto;
   scrollbar-color: var(--grid-scrollbar-thumb) var(--grid-scrollbar-track);
   position: relative;
 }
 
-@supports not (scrollbar-color: auto) {
+@media (prefers-contrast: more) {
+  #panel-grid {
+    --grid-scrollbar-thumb: var(--ink-2);
+    --grid-scrollbar-thumb-hover: var(--ink);
+    --grid-scrollbar-thumb-active: var(--ink);
+    --grid-scrollbar-track: var(--paper);
+  }
+}
+
+/* Chromium / Edge / WebKit: opt into an always-grabbable custom 14px horizontal
+   scrollbar by resetting standard scrollbar-color to auto (Chromium 121+ suppresses
+   ::-webkit-scrollbar whenever scrollbar-color or scrollbar-width is non-auto).
+   Firefox skips this block and keeps the standard scrollbar-width: auto +
+   scrollbar-color styling above. */
+@supports selector(::-webkit-scrollbar) {
   #panel-grid {
     scrollbar-width: auto;
+    scrollbar-color: auto;
   }
 
   #panel-grid::-webkit-scrollbar {
-    height: 9px;
-    width: 9px;
+    height: 14px;
+    width: 14px;
   }
 
   #panel-grid::-webkit-scrollbar-track {
     background: var(--grid-scrollbar-track);
+    border-top: 1px solid var(--line-faint);
   }
 
   #panel-grid::-webkit-scrollbar-thumb {
     background: var(--grid-scrollbar-thumb);
     border-radius: var(--r-pill);
-    border: 2px solid var(--grid-scrollbar-track);
+    border: 3px solid var(--grid-scrollbar-track);
+    min-width: 48px;
   }
 
   #panel-grid::-webkit-scrollbar-thumb:hover {
     background: var(--grid-scrollbar-thumb-hover);
+  }
+
+  #panel-grid::-webkit-scrollbar-thumb:active {
+    background: var(--grid-scrollbar-thumb-active);
   }
 }
 

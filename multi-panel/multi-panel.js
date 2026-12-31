@@ -6762,6 +6762,417 @@ function setupEventListeners() {
     event.preventDefault();
     restoreMaximizedPanel();
   });
+
+  // Mouse-wheel horizontal navigation on #panel-grid scrollbar / chrome and .panel-header bars
+  setupPanelGridWheelNavigation(document.getElementById('panel-grid'));
+}
+
+// ===== Panel Grid Horizontal Wheel Navigation (Issue #173) =====
+const PANEL_GRID_WHEEL_QUIET_GAP_MS = 120;
+const PANEL_GRID_WHEEL_DISCRETE_STEP_INTERVAL_MS = 140;
+const PANEL_GRID_WHEEL_DISCRETE_MIN_DELTA_PX = 80;
+const PANEL_GRID_WHEEL_DISCRETE_PEAK_RATIO = 0.9;
+const PANEL_GRID_WHEEL_REVERSE_DEBOUNCE_MS = 40;
+const PANEL_GRID_WHEEL_IMPULSE_RATIO = 1.5;
+const PANEL_GRID_WHEEL_IMPULSE_DELTA_PX = 15;
+const PANEL_GRID_WHEEL_HORIZONTAL_COOLDOWN_MS = 220;
+const PANEL_GRID_PENDING_TARGET_ARRIVAL_PX = 4;
+const PANEL_GRID_PENDING_TARGET_TIMEOUT_MS = 1500;
+const PANEL_GRID_SNAP_TOLERANCE_PX = 8;
+
+function getNormalizedWheelAbsDeltaY(event) {
+  const raw = Math.abs(event?.deltaY || 0);
+  if (event?.deltaMode === 1) {
+    return raw * 40;
+  }
+  if (event?.deltaMode === 2) {
+    return raw * 400;
+  }
+  return raw;
+}
+
+function getPanelGridLayoutSignature(panelGrid) {
+  return `${panelGrid.className}|${panelGrid.clientWidth}|${panelGrid.scrollWidth}`;
+}
+
+function isVerticallyScrollableAncestor(element, stopAt) {
+  let current = element;
+  while (
+    current &&
+    current !== stopAt &&
+    current !== document.body &&
+    current !== document.documentElement
+  ) {
+    if (current.scrollHeight > current.clientHeight + 1) {
+      const overflowY = typeof getComputedStyle === 'function'
+        ? getComputedStyle(current).overflowY
+        : '';
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return true;
+      }
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+export function isPanelGridWheelTarget(panelGrid, rawTarget) {
+  if (!panelGrid || !rawTarget) {
+    return false;
+  }
+  const target = rawTarget.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+  if (!target || typeof target.closest !== 'function') {
+    return false;
+  }
+  if (target !== panelGrid && !panelGrid.contains(target)) {
+    return false;
+  }
+  if (target.closest(
+    '#input-bar, #input-section, .modal, .add-panel-menu, .provider-switcher-menu, [role="menu"], select, textarea, input'
+  )) {
+    return false;
+  }
+  if (isVerticallyScrollableAncestor(target, panelGrid)) {
+    return false;
+  }
+  if (target === panelGrid) {
+    return true;
+  }
+  if (target.closest('.panel-resize-handles')) {
+    return true;
+  }
+  if (target.closest('.panel-header')) {
+    return true;
+  }
+  return false;
+}
+
+export function computePanelGridSnapTargets(panelGrid) {
+  if (!panelGrid) {
+    return [0];
+  }
+  const maxScrollLeft = Math.max(0, Math.round(panelGrid.scrollWidth - panelGrid.clientWidth));
+  if (maxScrollLeft <= 1) {
+    return [0];
+  }
+
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(panelGrid) : null;
+  const scrollPaddingLeft = parseFloat(style?.scrollPaddingLeft) || 0;
+  const paddingLeft = parseFloat(style?.paddingLeft) || 0;
+  const gridRect = typeof panelGrid.getBoundingClientRect === 'function'
+    ? panelGrid.getBoundingClientRect()
+    : { left: 0 };
+  const currentScrollLeft = panelGrid.scrollLeft || 0;
+
+  const items = Array.from(panelGrid.querySelectorAll(':scope > .panel-item')).filter((el) => {
+    if (el.hidden) {
+      return false;
+    }
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    if (rect && rect.width > 0) {
+      return true;
+    }
+    return (el.offsetWidth || 0) > 0;
+  });
+
+  const rawTargets = [0];
+  items.forEach((el, index) => {
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    const itemLeft = rect && rect.width > 0
+      ? rect.left - gridRect.left + currentScrollLeft
+      : (el.offsetLeft || 0);
+    const adjusted = Math.round(itemLeft - scrollPaddingLeft);
+    const normalized = index === 0 && adjusted <= paddingLeft + 2 ? 0 : adjusted;
+    const clamped = Math.max(0, Math.min(maxScrollLeft, normalized));
+    rawTargets.push(clamped);
+  });
+  rawTargets.push(maxScrollLeft);
+
+  rawTargets.sort((a, b) => a - b);
+  const targets = [];
+  for (const pos of rawTargets) {
+    if (targets.length === 0 || pos - targets[targets.length - 1] > PANEL_GRID_SNAP_TOLERANCE_PX) {
+      targets.push(pos);
+    } else if (pos === maxScrollLeft) {
+      targets[targets.length - 1] = maxScrollLeft;
+    }
+  }
+  return targets;
+}
+
+export function resolveNextPanelGridScrollTarget(currentScrollLeft, direction, snapTargets) {
+  if (!Array.isArray(snapTargets) || snapTargets.length === 0 || direction === 0) {
+    return null;
+  }
+  if (direction > 0) {
+    for (const target of snapTargets) {
+      if (target > currentScrollLeft + PANEL_GRID_SNAP_TOLERANCE_PX) {
+        return target;
+      }
+    }
+    return null;
+  }
+  for (let i = snapTargets.length - 1; i >= 0; i -= 1) {
+    if (snapTargets[i] < currentScrollLeft - PANEL_GRID_SNAP_TOLERANCE_PX) {
+      return snapTargets[i];
+    }
+  }
+  return null;
+}
+
+export function createPanelGridWheelHandler(panelGrid, {
+  quietGapMs = PANEL_GRID_WHEEL_QUIET_GAP_MS,
+  discreteStepIntervalMs = PANEL_GRID_WHEEL_DISCRETE_STEP_INTERVAL_MS,
+  reverseDebounceMs = PANEL_GRID_WHEEL_REVERSE_DEBOUNCE_MS,
+  horizontalCooldownMs = PANEL_GRID_WHEEL_HORIZONTAL_COOLDOWN_MS,
+  pendingTargetTimeoutMs = PANEL_GRID_PENDING_TARGET_TIMEOUT_MS,
+  now,
+  isOverlayOpen = () => isAnyModalOrMenuOpen()
+} = {}) {
+  let gestureActive = false;
+  let gestureDirection = 0;
+  let gestureStepAt = -Infinity;
+  let gesturePeakAbsDelta = 0;
+  let gestureHasDecayed = false;
+  let lastWheelAt = -Infinity;
+  let lastWheelAbsDelta = 0;
+  let prevWheelAbsDelta = 0;
+  let lastHorizontalWheelAt = -Infinity;
+
+  let pendingTarget = null;
+  let pendingTargetFrom = 0;
+  let pendingTargetAt = -Infinity;
+  let pendingTargetLayoutSignature = '';
+
+  const resolveTimestamp = (event) => {
+    if (typeof now === 'function') {
+      return now(event);
+    }
+    if (Number.isFinite(event?.timeStamp) && event.timeStamp > 0) {
+      return event.timeStamp;
+    }
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  };
+
+  const clearPendingTarget = () => {
+    pendingTarget = null;
+    pendingTargetAt = -Infinity;
+    pendingTargetLayoutSignature = '';
+  };
+
+  const resetGesture = () => {
+    gestureActive = false;
+    gestureDirection = 0;
+    gesturePeakAbsDelta = 0;
+    gestureHasDecayed = false;
+  };
+
+  const recordGesturePacket = (timestamp, absDelta, direction) => {
+    lastWheelAt = timestamp;
+    prevWheelAbsDelta = lastWheelAbsDelta;
+    lastWheelAbsDelta = absDelta;
+    if (direction === gestureDirection) {
+      if (absDelta > gesturePeakAbsDelta) {
+        gesturePeakAbsDelta = absDelta;
+      } else if (
+        absDelta <= gesturePeakAbsDelta * 0.7 ||
+        gesturePeakAbsDelta - absDelta >= 4
+      ) {
+        gestureHasDecayed = true;
+      }
+    }
+  };
+
+  const onScrollEnd = () => {
+    clearPendingTarget();
+  };
+
+  const onPointerDown = () => {
+    clearPendingTarget();
+    resetGesture();
+  };
+
+  if (panelGrid && typeof panelGrid.addEventListener === 'function') {
+    panelGrid.addEventListener('scrollend', onScrollEnd);
+    panelGrid.addEventListener('pointerdown', onPointerDown, { passive: true });
+  }
+
+  function handlePanelGridWheel(event) {
+    if (!panelGrid || !event || event.defaultPrevented) {
+      return false;
+    }
+    if (panelGrid.classList.contains('has-maximized-panel')) {
+      return false;
+    }
+    if (
+      document.body?.classList?.contains('panel-resizing') ||
+      document.body?.classList?.contains('panel-reordering')
+    ) {
+      return false;
+    }
+    if (isOverlayOpen()) {
+      return false;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+
+    const timestamp = resolveTimestamp(event);
+    const rawDeltaX = Number.isFinite(event.deltaX) ? event.deltaX : 0;
+    const rawDeltaY = Number.isFinite(event.deltaY) ? event.deltaY : 0;
+    const absDeltaX = Math.abs(rawDeltaX);
+    const absRawDeltaY = Math.abs(rawDeltaY);
+    const inActiveVerticalGesture = gestureActive && (timestamp - lastWheelAt < quietGapMs);
+
+    if (absDeltaX > 0) {
+      // Absorb tiny off-axis horizontal jitter during an active vertical flick
+      // (e.g. { deltaX: 1, deltaY: 47 }) so the remaining momentum tail never
+      // resets and starts a second gesture.
+      if (inActiveVerticalGesture && absRawDeltaY > absDeltaX) {
+        const maxScrollLeft = panelGrid.scrollWidth - panelGrid.clientWidth;
+        if (maxScrollLeft > 1 && isPanelGridWheelTarget(panelGrid, event.target)) {
+          event.preventDefault();
+          const direction = rawDeltaY > 0 ? 1 : -1;
+          recordGesturePacket(timestamp, getNormalizedWheelAbsDeltaY(event), direction);
+          return true;
+        }
+      }
+      lastHorizontalWheelAt = timestamp;
+      clearPendingTarget();
+      resetGesture();
+      return false;
+    }
+    if (rawDeltaY === 0) {
+      return false;
+    }
+    if (timestamp - lastHorizontalWheelAt < horizontalCooldownMs) {
+      return false;
+    }
+    const maxScrollLeft = panelGrid.scrollWidth - panelGrid.clientWidth;
+    if (maxScrollLeft <= 1) {
+      return false;
+    }
+    if (!isPanelGridWheelTarget(panelGrid, event.target)) {
+      return false;
+    }
+
+    event.preventDefault();
+
+    const direction = rawDeltaY > 0 ? 1 : -1;
+    const absDelta = getNormalizedWheelAbsDeltaY(event);
+    const gapSinceLastWheel = timestamp - lastWheelAt;
+    const elapsedSinceStep = timestamp - gestureStepAt;
+    const recentAbsDelta = Math.max(lastWheelAbsDelta, prevWheelAbsDelta);
+
+    let shouldStep = !gestureActive;
+    let isSustainedDiscreteRearm = false;
+    if (gestureActive) {
+      const hasQuietGap = gapSinceLastWheel >= quietGapMs;
+      const reversedDirection = direction !== gestureDirection && elapsedSinceStep >= reverseDebounceMs;
+      const isDiscreteLineOrPage = event.deltaMode !== 0;
+      const isSustainedLargeNotch = (
+        !gestureHasDecayed &&
+        absDelta >= PANEL_GRID_WHEEL_DISCRETE_MIN_DELTA_PX &&
+        absDelta >= gesturePeakAbsDelta * PANEL_GRID_WHEEL_DISCRETE_PEAK_RATIO
+      );
+      isSustainedDiscreteRearm = (
+        direction === gestureDirection &&
+        elapsedSinceStep >= discreteStepIntervalMs &&
+        (isDiscreteLineOrPage || isSustainedLargeNotch)
+      );
+      const coalescingFactor = event.deltaMode === 0 && gapSinceLastWheel > 20
+        ? gapSinceLastWheel / 20
+        : 1;
+      const effectiveImpulseDelta = absDelta / coalescingFactor;
+      const hasFreshImpulseAfterDecay = (
+        direction === gestureDirection &&
+        gestureHasDecayed &&
+        elapsedSinceStep >= quietGapMs &&
+        effectiveImpulseDelta >= Math.max(
+          recentAbsDelta * PANEL_GRID_WHEEL_IMPULSE_RATIO,
+          recentAbsDelta + PANEL_GRID_WHEEL_IMPULSE_DELTA_PX
+        )
+      );
+      shouldStep = hasQuietGap || reversedDirection || isSustainedDiscreteRearm || hasFreshImpulseAfterDecay;
+    }
+
+    if (!shouldStep) {
+      recordGesturePacket(timestamp, absDelta, direction);
+      return true;
+    }
+
+    lastWheelAt = timestamp;
+    prevWheelAbsDelta = lastWheelAbsDelta;
+    lastWheelAbsDelta = absDelta;
+
+    gestureActive = true;
+    gestureDirection = direction;
+    gestureStepAt = timestamp;
+    gesturePeakAbsDelta = isSustainedDiscreteRearm
+      ? Math.max(gesturePeakAbsDelta, absDelta)
+      : absDelta;
+    gestureHasDecayed = false;
+
+    const currentScrollLeft = Math.round(panelGrid.scrollLeft || 0);
+    const currentLayoutSignature = getPanelGridLayoutSignature(panelGrid);
+    if (pendingTarget !== null) {
+      const expired = (timestamp - pendingTargetAt) >= pendingTargetTimeoutMs;
+      const arrived = Math.abs(currentScrollLeft - pendingTarget) <= PANEL_GRID_PENDING_TARGET_ARRIVAL_PX;
+      const layoutChanged = currentLayoutSignature !== pendingTargetLayoutSignature;
+      const minBound = Math.min(pendingTargetFrom, pendingTarget) - PANEL_GRID_SNAP_TOLERANCE_PX;
+      const maxBound = Math.max(pendingTargetFrom, pendingTarget) + PANEL_GRID_SNAP_TOLERANCE_PX;
+      const outOfRange = currentScrollLeft < minBound || currentScrollLeft > maxBound;
+      if (expired || arrived || layoutChanged || outOfRange) {
+        clearPendingTarget();
+      }
+    }
+    const baseScrollLeft = pendingTarget !== null ? pendingTarget : currentScrollLeft;
+
+    const snapTargets = computePanelGridSnapTargets(panelGrid);
+    const nextTarget = resolveNextPanelGridScrollTarget(baseScrollLeft, direction, snapTargets);
+    if (nextTarget === null) {
+      return true;
+    }
+
+    pendingTarget = nextTarget;
+    pendingTargetFrom = currentScrollLeft;
+    pendingTargetAt = timestamp;
+    pendingTargetLayoutSignature = currentLayoutSignature;
+
+    const prefersReducedMotion = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof panelGrid.scrollTo === 'function') {
+      panelGrid.scrollTo({
+        left: nextTarget,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth'
+      });
+    } else {
+      panelGrid.scrollLeft = nextTarget;
+    }
+    return true;
+  }
+
+  handlePanelGridWheel.dispose = () => {
+    if (panelGrid && typeof panelGrid.removeEventListener === 'function') {
+      panelGrid.removeEventListener('scrollend', onScrollEnd);
+      panelGrid.removeEventListener('pointerdown', onPointerDown);
+    }
+    clearPendingTarget();
+    resetGesture();
+  };
+
+  return handlePanelGridWheel;
+}
+
+function setupPanelGridWheelNavigation(panelGrid) {
+  if (!panelGrid || panelGrid.dataset.wheelNavBound === 'true') {
+    return;
+  }
+  panelGrid.dataset.wheelNavBound = 'true';
+  panelGrid.addEventListener('wheel', createPanelGridWheelHandler(panelGrid), { passive: false });
 }
 
 function resizeTextarea() {
