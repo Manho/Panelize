@@ -437,6 +437,116 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
       handler2.dispose();
     });
 
+    it('P1 R2: absorbs off-axis deltaX jitter ({ deltaX: 1, deltaY: 47 }) mid-flick without resetting gesture on 1x5 and 1x10', () => {
+      for (const panelCount of [5, 10]) {
+        document.body.innerHTML = '';
+        let fakeNow = 1000;
+        const { grid, items } = createLayoutGrid(panelCount);
+        const header = items[0].querySelector('.panel-header');
+        const handler = createPanelGridWheelHandler(grid, {
+          now: () => fakeNow,
+          isOverlayOpen: () => false,
+        });
+
+        const deltas = buildDecayingStream(60, 1100, 16);
+        for (let i = 0; i < deltas.length; i += 1) {
+          const ev = i === 10
+            ? makeWheelEvent(header, { deltaX: 1, deltaY: 47 })
+            : makeWheelEvent(header, { deltaX: 0, deltaY: deltas[i] });
+          expect(handler(ev)).toBe(true);
+          expect(ev.preventDefault).toHaveBeenCalledTimes(1);
+          fakeNow += 16;
+        }
+
+        expect(grid.scrollTo, `jittered flick on 1x${panelCount}`).toHaveBeenCalledTimes(1);
+        expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 718, behavior: 'smooth' });
+        handler.dispose();
+      }
+    });
+
+    it('P1 R2: fast discrete Windows mouse spins (60/80/100ms) and accelerating spins advance multiple panels without stalling', () => {
+      // 15 notches of 120px at 60ms, 80ms, and 100ms spacing on 1x10 -> advances >= 4 panels
+      for (const spacingMs of [60, 80, 100]) {
+        document.body.innerHTML = '';
+        let fakeNow = 1000;
+        const { grid } = createLayoutGrid(10);
+        const handler = createPanelGridWheelHandler(grid, {
+          now: () => fakeNow,
+          isOverlayOpen: () => false,
+        });
+
+        for (let i = 0; i < 15; i += 1) {
+          const ev = makeWheelEvent(grid, { deltaY: 120 });
+          expect(handler(ev)).toBe(true);
+          expect(ev.preventDefault).toHaveBeenCalledTimes(1);
+          fakeNow += spacingMs;
+        }
+
+        expect(grid.scrollTo.mock.calls.length, `15x120px @ ${spacingMs}ms`).toBeGreaterThanOrEqual(4);
+        expect(grid.scrollLeft, `scrollLeft @ ${spacingMs}ms`).toBeGreaterThanOrEqual(4 * 718);
+        handler.dispose();
+      }
+
+      // Accelerating spin: [4, 12, 28, 60, 90, 120, 120, 120] at 60ms -> advances >= 2 panels
+      document.body.innerHTML = '';
+      let fakeNow = 2000;
+      const accel = createLayoutGrid(10);
+      const accelHandler = createPanelGridWheelHandler(accel.grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+      for (const deltaY of [4, 12, 28, 60, 90, 120, 120, 120]) {
+        const ev = makeWheelEvent(accel.grid, { deltaY });
+        expect(accelHandler(ev)).toBe(true);
+        fakeNow += 60;
+      }
+      expect(accel.grid.scrollTo.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(accel.grid.scrollLeft).toBeGreaterThanOrEqual(2 * 718);
+      accelHandler.dispose();
+
+      // Discrete Firefox line-mode spin (deltaMode=1) at 80ms spacing -> advances multiple panels
+      document.body.innerHTML = '';
+      fakeNow = 3000;
+      const lineGrid = createLayoutGrid(10);
+      const lineHandler = createPanelGridWheelHandler(lineGrid.grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+      for (let i = 0; i < 10; i += 1) {
+        expect(lineHandler(makeWheelEvent(lineGrid.grid, { deltaY: 3, deltaMode: 1 }))).toBe(true);
+        fakeNow += 80;
+      }
+      expect(lineGrid.grid.scrollTo.mock.calls.length).toBeGreaterThanOrEqual(4);
+      lineHandler.dispose();
+    });
+
+    it('P2 bonus: uses event.timeStamp instead of wall-clock Date.now so main-thread hiccups do not fabricate quiet gaps', () => {
+      const { grid, items } = createLayoutGrid(10);
+      const header = items[0].querySelector('.panel-header');
+      const handler = createPanelGridWheelHandler(grid, {
+        isOverlayOpen: () => false,
+      });
+
+      // Simulate wall clock jumping +500ms between packets while event.timeStamp stays 16ms apart
+      let wallClock = 10_000;
+      vi.spyOn(Date, 'now').mockImplementation(() => wallClock);
+      if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+        vi.spyOn(performance, 'now').mockImplementation(() => wallClock);
+      }
+
+      const deltas = buildDecayingStream(40, 700, 16);
+      let eventTs = 1000;
+      for (const deltaY of deltas) {
+        wallClock += 500; // main-thread stall
+        expect(handler(makeWheelEvent(header, { deltaY, timeStamp: eventTs }))).toBe(true);
+        eventTs += 16;
+      }
+
+      expect(grid.scrollTo).toHaveBeenCalledTimes(1);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 718, behavior: 'smooth' });
+      handler.dispose();
+    });
+
     it('P2-1: ignores vertical-only jitter packets injected inside a 20-event horizontal trackpad swipe', () => {
       let fakeNow = 3000;
       const { grid, items } = createLayoutGrid(5);

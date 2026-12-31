@@ -341,16 +341,21 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
     }
 
     async function replayWheelStream(cdp, x, y, packets, intervalMs = 16) {
+      // Dispatch packets on a true hardware cadence without blocking the next
+      // packet on Chromium's smooth-scroll CDP ACK (which otherwise stalls ~500ms
+      // mid-stream and fabricates a real half-second pause between packets).
+      const sends = [];
       for (const { deltaX, deltaY } of packets) {
-        await cdp.send('Input.dispatchMouseEvent', {
+        sends.push(cdp.send('Input.dispatchMouseEvent', {
           type: 'mouseWheel',
           x,
           y,
           deltaX,
           deltaY,
-        });
+        }));
         await new Promise((r) => setTimeout(r, intervalMs));
       }
+      await Promise.all(sends);
     }
 
     try {
@@ -428,7 +433,7 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       await cdp5.detach();
       await page1x5.close();
 
-      // 2) Replay the heaviest 'flick' profile (peak 60 / 1100ms) on 1x10 (2 per page) -> strictly 1 panel step!
+      // 2) On 1x10 (2 per page): clean flick, deltaX-jittered flick, fast discrete Windows spins (60/80/100ms), and accelerating spin
       const tenProviders = [...SAFE_PROVIDERS, ...SAFE_PROVIDERS];
       const page1x10 = await openMultiPanel(extension, {
         providers: tenProviders,
@@ -439,15 +444,53 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
 
       const cdp10 = await page1x10.context().newCDPSession(page1x10);
       const state10 = await getGridState(page1x10);
+      const hdr10X = Math.round(state10.headerRect.left + state10.headerRect.width / 2);
+      const hdr10Y = Math.round(state10.headerRect.top + state10.headerRect.height / 2);
+      const sb10X = Math.round(state10.gridRect.left + 360);
+      const sb10Y = Math.round(state10.gridRect.bottom - state10.scrollbarThickness / 2);
+
+      // (a) Clean heavy flick (peak 60 / 1100ms) -> strictly 1 panel step!
       const flickPackets = buildDecayingStream(60, 1100, 16).map((deltaY) => ({ deltaX: 0, deltaY }));
-      await replayWheelStream(
-        cdp10,
-        Math.round(state10.headerRect.left + state10.headerRect.width / 2),
-        Math.round(state10.headerRect.top + state10.headerRect.height / 2),
-        flickPackets,
-        16
-      );
+      await replayWheelStream(cdp10, hdr10X, hdr10Y, flickPackets, 16);
       await waitForScrollSettle(page1x10, 718);
+
+      // (b) deltaX-jittered flick (packet #10 = { deltaX: 1, deltaY: 47 }) -> still strictly 1 panel step!
+      await page1x10.evaluate(() => {
+        document.getElementById('panel-grid').scrollTo({ left: 0, behavior: 'auto' });
+      });
+      await page1x10.waitForTimeout(250);
+      const jitteredFlickPackets = buildDecayingStream(60, 1100, 16).map((deltaY, idx) => (
+        idx === 10 ? { deltaX: 1, deltaY: 47 } : { deltaX: 0, deltaY }
+      ));
+      await replayWheelStream(cdp10, hdr10X, hdr10Y, jitteredFlickPackets, 16);
+      await waitForScrollSettle(page1x10, 718);
+
+      // (c) Fast discrete Windows mouse spins: 15 notches of 120px at 60ms, 80ms, and 100ms -> advances >= 4 panels!
+      for (const spacingMs of [60, 80, 100]) {
+        await page1x10.evaluate(() => {
+          document.getElementById('panel-grid').scrollTo({ left: 0, behavior: 'auto' });
+        });
+        await page1x10.waitForTimeout(250);
+        const spinPackets = Array.from({ length: 15 }, () => ({ deltaX: 0, deltaY: 120 }));
+        await replayWheelStream(cdp10, sb10X, sb10Y, spinPackets, spacingMs);
+        await expect.poll(
+          () => page1x10.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft)),
+          { timeout: 5_000 }
+        ).toBeGreaterThanOrEqual(4 * 718 - 16);
+      }
+
+      // (d) Accelerating spin [4, 12, 28, 60, 90, 120, 120, 120] at 60ms -> advances >= 2 panels!
+      await page1x10.evaluate(() => {
+        document.getElementById('panel-grid').scrollTo({ left: 0, behavior: 'auto' });
+      });
+      await page1x10.waitForTimeout(250);
+      const accelPackets = [4, 12, 28, 60, 90, 120, 120, 120].map((deltaY) => ({ deltaX: 0, deltaY }));
+      await replayWheelStream(cdp10, sb10X, sb10Y, accelPackets, 60);
+      await expect.poll(
+        () => page1x10.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft)),
+        { timeout: 5_000 }
+      ).toBeGreaterThanOrEqual(2 * 718 - 16);
+
       await cdp10.detach();
 
       expect(runtimeErrors).toEqual([]);

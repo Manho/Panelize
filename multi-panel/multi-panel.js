@@ -6769,6 +6769,9 @@ function setupEventListeners() {
 
 // ===== Panel Grid Horizontal Wheel Navigation (Issue #173) =====
 const PANEL_GRID_WHEEL_QUIET_GAP_MS = 120;
+const PANEL_GRID_WHEEL_DISCRETE_STEP_INTERVAL_MS = 140;
+const PANEL_GRID_WHEEL_DISCRETE_MIN_DELTA_PX = 80;
+const PANEL_GRID_WHEEL_DISCRETE_PEAK_RATIO = 0.9;
 const PANEL_GRID_WHEEL_REVERSE_DEBOUNCE_MS = 40;
 const PANEL_GRID_WHEEL_IMPULSE_RATIO = 1.5;
 const PANEL_GRID_WHEEL_IMPULSE_DELTA_PX = 15;
@@ -6919,10 +6922,11 @@ export function resolveNextPanelGridScrollTarget(currentScrollLeft, direction, s
 
 export function createPanelGridWheelHandler(panelGrid, {
   quietGapMs = PANEL_GRID_WHEEL_QUIET_GAP_MS,
+  discreteStepIntervalMs = PANEL_GRID_WHEEL_DISCRETE_STEP_INTERVAL_MS,
   reverseDebounceMs = PANEL_GRID_WHEEL_REVERSE_DEBOUNCE_MS,
   horizontalCooldownMs = PANEL_GRID_WHEEL_HORIZONTAL_COOLDOWN_MS,
   pendingTargetTimeoutMs = PANEL_GRID_PENDING_TARGET_TIMEOUT_MS,
-  now = () => Date.now(),
+  now,
   isOverlayOpen = () => isAnyModalOrMenuOpen()
 } = {}) {
   let gestureActive = false;
@@ -6940,6 +6944,18 @@ export function createPanelGridWheelHandler(panelGrid, {
   let pendingTargetAt = -Infinity;
   let pendingTargetLayoutSignature = '';
 
+  const resolveTimestamp = (event) => {
+    if (typeof now === 'function') {
+      return now(event);
+    }
+    if (Number.isFinite(event?.timeStamp) && event.timeStamp > 0) {
+      return event.timeStamp;
+    }
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  };
+
   const clearPendingTarget = () => {
     pendingTarget = null;
     pendingTargetAt = -Infinity;
@@ -6951,6 +6967,22 @@ export function createPanelGridWheelHandler(panelGrid, {
     gestureDirection = 0;
     gesturePeakAbsDelta = 0;
     gestureHasDecayed = false;
+  };
+
+  const recordGesturePacket = (timestamp, absDelta, direction) => {
+    lastWheelAt = timestamp;
+    prevWheelAbsDelta = lastWheelAbsDelta;
+    lastWheelAbsDelta = absDelta;
+    if (direction === gestureDirection) {
+      if (absDelta > gesturePeakAbsDelta) {
+        gesturePeakAbsDelta = absDelta;
+      } else if (
+        absDelta <= gesturePeakAbsDelta * 0.7 ||
+        gesturePeakAbsDelta - absDelta >= 4
+      ) {
+        gestureHasDecayed = true;
+      }
+    }
   };
 
   const onScrollEnd = () => {
@@ -6987,14 +7019,32 @@ export function createPanelGridWheelHandler(panelGrid, {
       return false;
     }
 
-    const timestamp = now();
-    if (Math.abs(event.deltaX || 0) > 0) {
+    const timestamp = resolveTimestamp(event);
+    const rawDeltaX = Number.isFinite(event.deltaX) ? event.deltaX : 0;
+    const rawDeltaY = Number.isFinite(event.deltaY) ? event.deltaY : 0;
+    const absDeltaX = Math.abs(rawDeltaX);
+    const absRawDeltaY = Math.abs(rawDeltaY);
+    const inActiveVerticalGesture = gestureActive && (timestamp - lastWheelAt < quietGapMs);
+
+    if (absDeltaX > 0) {
+      // Absorb tiny off-axis horizontal jitter during an active vertical flick
+      // (e.g. { deltaX: 1, deltaY: 47 }) so the remaining momentum tail never
+      // resets and starts a second gesture.
+      if (inActiveVerticalGesture && absRawDeltaY > absDeltaX) {
+        const maxScrollLeft = panelGrid.scrollWidth - panelGrid.clientWidth;
+        if (maxScrollLeft > 1 && isPanelGridWheelTarget(panelGrid, event.target)) {
+          event.preventDefault();
+          const direction = rawDeltaY > 0 ? 1 : -1;
+          recordGesturePacket(timestamp, getNormalizedWheelAbsDeltaY(event), direction);
+          return true;
+        }
+      }
       lastHorizontalWheelAt = timestamp;
       clearPendingTarget();
       resetGesture();
       return false;
     }
-    if (!Number.isFinite(event.deltaY) || event.deltaY === 0) {
+    if (rawDeltaY === 0) {
       return false;
     }
     if (timestamp - lastHorizontalWheelAt < horizontalCooldownMs) {
@@ -7010,52 +7060,59 @@ export function createPanelGridWheelHandler(panelGrid, {
 
     event.preventDefault();
 
-    const direction = event.deltaY > 0 ? 1 : -1;
+    const direction = rawDeltaY > 0 ? 1 : -1;
     const absDelta = getNormalizedWheelAbsDeltaY(event);
     const gapSinceLastWheel = timestamp - lastWheelAt;
     const elapsedSinceStep = timestamp - gestureStepAt;
     const recentAbsDelta = Math.max(lastWheelAbsDelta, prevWheelAbsDelta);
 
     let shouldStep = !gestureActive;
+    let isSustainedDiscreteRearm = false;
     if (gestureActive) {
       const hasQuietGap = gapSinceLastWheel >= quietGapMs;
       const reversedDirection = direction !== gestureDirection && elapsedSinceStep >= reverseDebounceMs;
+      const isDiscreteLineOrPage = event.deltaMode !== 0;
+      const isSustainedLargeNotch = (
+        !gestureHasDecayed &&
+        absDelta >= PANEL_GRID_WHEEL_DISCRETE_MIN_DELTA_PX &&
+        absDelta >= gesturePeakAbsDelta * PANEL_GRID_WHEEL_DISCRETE_PEAK_RATIO
+      );
+      isSustainedDiscreteRearm = (
+        direction === gestureDirection &&
+        elapsedSinceStep >= discreteStepIntervalMs &&
+        (isDiscreteLineOrPage || isSustainedLargeNotch)
+      );
+      const coalescingFactor = event.deltaMode === 0 && gapSinceLastWheel > 20
+        ? gapSinceLastWheel / 20
+        : 1;
+      const effectiveImpulseDelta = absDelta / coalescingFactor;
       const hasFreshImpulseAfterDecay = (
         direction === gestureDirection &&
         gestureHasDecayed &&
         elapsedSinceStep >= quietGapMs &&
-        absDelta >= Math.max(
+        effectiveImpulseDelta >= Math.max(
           recentAbsDelta * PANEL_GRID_WHEEL_IMPULSE_RATIO,
           recentAbsDelta + PANEL_GRID_WHEEL_IMPULSE_DELTA_PX
         )
       );
-      shouldStep = hasQuietGap || reversedDirection || hasFreshImpulseAfterDecay;
+      shouldStep = hasQuietGap || reversedDirection || isSustainedDiscreteRearm || hasFreshImpulseAfterDecay;
     }
 
-    // Track every vertical wheel event so continuous momentum tails keep the active
-    // gesture alive and never falsely trigger a quiet-gap re-arm.
+    if (!shouldStep) {
+      recordGesturePacket(timestamp, absDelta, direction);
+      return true;
+    }
+
     lastWheelAt = timestamp;
     prevWheelAbsDelta = lastWheelAbsDelta;
     lastWheelAbsDelta = absDelta;
 
-    if (!shouldStep) {
-      if (direction === gestureDirection) {
-        if (absDelta > gesturePeakAbsDelta) {
-          gesturePeakAbsDelta = absDelta;
-        } else if (
-          absDelta <= gesturePeakAbsDelta * 0.7 ||
-          gesturePeakAbsDelta - absDelta >= 4
-        ) {
-          gestureHasDecayed = true;
-        }
-      }
-      return true;
-    }
-
     gestureActive = true;
     gestureDirection = direction;
     gestureStepAt = timestamp;
-    gesturePeakAbsDelta = absDelta;
+    gesturePeakAbsDelta = isSustainedDiscreteRearm
+      ? Math.max(gesturePeakAbsDelta, absDelta)
+      : absDelta;
     gestureHasDecayed = false;
 
     const currentScrollLeft = Math.round(panelGrid.scrollLeft || 0);
