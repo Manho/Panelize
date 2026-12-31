@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "build:firefox": "node scripts/build-firefox.js",
+    "package:firefox": "node scripts/build-firefox.js --zip",
     "lint": "web-ext lint --source-dir .",
     "lint:firefox": "npm run build:firefox && web-ext lint --source-dir dist/firefox",
     "release:package": "node scripts/package-release.js",

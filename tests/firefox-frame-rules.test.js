@@ -240,4 +240,46 @@ describe('Firefox MV3 Quad-Locked Session DNR & short-circuiting', () => {
     expect(cookieResult.ok).toBe(true);
     expect(chrome.cookies.getAll).not.toHaveBeenCalled();
   });
+
+  it('covers zchat.z.ai regional redirect alongside chat.z.ai when zai-global is enabled and granted', async () => {
+    mockFirefoxRuntime();
+
+    let sessionRules = [];
+    chrome.runtime.getContexts = vi.fn(async () => [
+      { frameId: 0, tabId: 77, documentUrl: `moz-extension://${MOZ_UUID}/multi-panel/multi-panel.html` }
+    ]);
+    chrome.tabs = {
+      query: vi.fn(async () => [
+        { id: 77, url: `moz-extension://${MOZ_UUID}/multi-panel/multi-panel.html` }
+      ])
+    };
+    chrome.storage.sync.get.mockResolvedValue({
+      enabledProviders: ['zai-global'],
+      multiPanelSlots: [{ providerId: 'zai-global' }]
+    });
+    chrome.storage.local.get.mockResolvedValue({ customProviders: [] });
+    chrome.permissions = {
+      contains: vi.fn(async ({ origins }) =>
+        origins.every((o) => ['https://chat.z.ai/*', 'https://zchat.z.ai/*'].includes(o))
+      )
+    };
+    chrome.declarativeNetRequest = {
+      getSessionRules: vi.fn(async () => structuredClone(sessionRules)),
+      updateSessionRules: vi.fn(async ({ removeRuleIds = [], addRules = [] }) => {
+        sessionRules = [
+          ...sessionRules.filter((r) => !removeRuleIds.includes(r.id)),
+          ...structuredClone(addRules)
+        ];
+      })
+    };
+
+    await reconcileFirefoxFrameRules();
+
+    const zchatRule = sessionRules.find((r) => r.condition.requestDomains?.includes('zchat.z.ai'));
+    const chatZRule = sessionRules.find((r) => r.condition.requestDomains?.includes('chat.z.ai'));
+    expect(chatZRule).toBeTruthy();
+    expect(zchatRule).toBeTruthy();
+    expect(zchatRule.condition.initiatorDomains).toEqual([MOZ_UUID, 'chat.z.ai', 'zchat.z.ai']);
+    expect(zchatRule.condition.tabIds).toEqual([77]);
+  });
 });

@@ -88,7 +88,8 @@ function normalizeHostname(hostname) {
 export function buildFirefoxQuadLockedSessionRules({
   mozUuid,
   tabIds = [],
-  providerDomains = []
+  providerDomains = [],
+  siblingInitiatorMap = null
 } = {}) {
   const normalizedUuid = typeof mozUuid === 'string' ? mozUuid.trim().toLowerCase() : '';
   const normalizedTabIds = normalizeTabIds(tabIds);
@@ -106,6 +107,13 @@ export function buildFirefoxQuadLockedSessionRules({
   const maxProviderRules = FIREFOX_OAUTH_ALLOW_RULE_ID_BASE - FIREFOX_FRAME_RULE_ID_MIN - 1;
 
   normalizedDomains.slice(0, maxProviderRules).forEach((domain, index) => {
+    const siblingDomains = siblingInitiatorMap instanceof Map
+      ? (siblingInitiatorMap.get(domain) || [domain])
+      : [domain];
+    const initiatorDomains = [
+      normalizedUuid,
+      ...[...new Set([domain, ...siblingDomains].map(normalizeHostname).filter(Boolean))].sort()
+    ];
     rules.push({
       id: FIREFOX_FRAME_RULE_ID_MIN + 1 + index,
       priority: 1,
@@ -119,7 +127,7 @@ export function buildFirefoxQuadLockedSessionRules({
       condition: {
         resourceTypes: ['sub_frame'],
         requestDomains: [domain],
-        initiatorDomains: [normalizedUuid, domain],
+        initiatorDomains,
         tabIds: [...normalizedTabIds]
       }
     });
@@ -285,6 +293,7 @@ export async function collectGrantedFirefoxProviderDomains() {
   const descriptors = listProviderDescriptors();
   const candidatePairs = [];
   const seenPairKey = new Set();
+  const descriptorDomains = [];
 
   for (const descriptor of descriptors) {
     // Include all enabled/slotted providers, plus all built-in providers (so
@@ -292,7 +301,11 @@ export async function collectGrantedFirefoxProviderDomains() {
     if (descriptor.access !== 'builtin' && !enabledSet.has(descriptor.id)) {
       continue;
     }
-    for (const pair of getDescriptorOriginDomainPairs(descriptor)) {
+    const pairs = getDescriptorOriginDomainPairs(descriptor);
+    if (pairs.length > 1) {
+      descriptorDomains.push(pairs.map((p) => p.hostname));
+    }
+    for (const pair of pairs) {
       const key = `${pair.permissionOrigin}|${pair.hostname}`;
       if (!seenPairKey.has(key)) {
         seenPairKey.add(key);
@@ -314,7 +327,20 @@ export async function collectGrantedFirefoxProviderDomains() {
     })
   );
 
-  return [...new Set(checks.filter(Boolean))].sort();
+  const grantedDomains = [...new Set(checks.filter(Boolean))].sort();
+  const grantedSet = new Set(grantedDomains);
+  const siblingInitiatorMap = new Map();
+  for (const group of descriptorDomains) {
+    const grantedGroup = [...new Set(group.filter((d) => grantedSet.has(d)))].sort();
+    if (grantedGroup.length > 1) {
+      for (const domain of grantedGroup) {
+        const existing = siblingInitiatorMap.get(domain) || [];
+        siblingInitiatorMap.set(domain, [...new Set([...existing, ...grantedGroup])].sort());
+      }
+    }
+  }
+
+  return { providerDomains: grantedDomains, siblingInitiatorMap };
 }
 
 function canonicalize(value) {
@@ -375,14 +401,15 @@ export async function reconcileFirefoxFrameRules({
   });
 
   const mozUuid = getExtensionInitiatorDomain();
-  const providerDomains = activeTabIds.length > 0
+  const { providerDomains, siblingInitiatorMap } = activeTabIds.length > 0
     ? await collectGrantedFirefoxProviderDomains()
-    : [];
+    : { providerDomains: [], siblingInitiatorMap: new Map() };
 
   const desiredRules = buildFirefoxQuadLockedSessionRules({
     mozUuid,
     tabIds: activeTabIds,
-    providerDomains
+    providerDomains,
+    siblingInitiatorMap
   });
 
   const desiredById = new Map(desiredRules.map((rule) => [rule.id, rule]));

@@ -314,7 +314,7 @@ describe('Firefox verified Gecko defects & cross-browser compatibility', () => {
       }
     });
 
-    it('falls back cleanly to document.referrer when location.ancestorOrigins is absent (Firefox 140-147) and fails closed otherwise', () => {
+    it('stays safely inert when location.ancestorOrigins is absent (strict_min_version is 148.0)', () => {
       const grokScript = fs.readFileSync(
         path.join(process.cwd(), 'content-scripts/grok-cookie-consent.js'),
         'utf8'
@@ -325,39 +325,27 @@ describe('Firefox verified Gecko defects & cross-browser compatibility', () => {
       );
 
       for (const scriptSource of [grokScript, customScript]) {
-        // 1. Firefox 140-147 (no ancestorOrigins) with moz-extension:// referrer -> patches
-        const runCase = (referrer) => {
-          const written = [];
-          const docProto = {};
-          Object.defineProperty(docProto, 'cookie', {
-            configurable: true,
-            enumerable: true,
-            get() { return ''; },
-            set(val) { written.push(val); }
-          });
-          const fakeDocument = Object.create(docProto);
-          fakeDocument.referrer = referrer;
-          const topObj = {};
-          const selfObj = {};
-          vm.runInNewContext(scriptSource, {
-            window: { top: topObj, parent: topObj, self: selfObj },
-            document: fakeDocument,
-            location: { protocol: 'https:' }, // ancestorOrigins intentionally undefined
-            Symbol,
-            Object
-          });
-          fakeDocument.cookie = 'OptanonConsent=isGpcEnabled=0; path=/; SameSite=Lax';
-          return written;
-        };
-
-        const withExtReferrer = runCase(`moz-extension://${MOZ_UUID}/multi-panel/multi-panel.html`);
-        expect(withExtReferrer[0]).toMatch(/SameSite=None/i);
-
-        const withEmptyReferrer = runCase('');
-        expect(withEmptyReferrer[0]).toBe('OptanonConsent=isGpcEnabled=0; path=/; SameSite=Lax');
-
-        const withWebReferrer = runCase('https://evil.example/');
-        expect(withWebReferrer[0]).toBe('OptanonConsent=isGpcEnabled=0; path=/; SameSite=Lax');
+        const written = [];
+        const docProto = {};
+        Object.defineProperty(docProto, 'cookie', {
+          configurable: true,
+          enumerable: true,
+          get() { return ''; },
+          set(val) { written.push(val); }
+        });
+        const fakeDocument = Object.create(docProto);
+        fakeDocument.referrer = `moz-extension://${MOZ_UUID}/multi-panel/multi-panel.html`;
+        const topObj = {};
+        const selfObj = {};
+        vm.runInNewContext(scriptSource, {
+          window: { top: topObj, parent: topObj, self: selfObj },
+          document: fakeDocument,
+          location: { protocol: 'https:' }, // ancestorOrigins intentionally undefined
+          Symbol,
+          Object
+        });
+        fakeDocument.cookie = 'OptanonConsent=isGpcEnabled=0; path=/; SameSite=Lax';
+        expect(written[0]).toBe('OptanonConsent=isGpcEnabled=0; path=/; SameSite=Lax');
       }
     });
   });

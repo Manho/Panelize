@@ -405,13 +405,14 @@ function createCustomProviderConfig(descriptor) {
 }
 
 async function resolveGrantedOptionalProviderConfig(providerId, config) {
-  const hasAll = Boolean(await chrome.permissions.contains({ origins: [...config.origins] }));
+  const normalizedAll = normalizePermissionOrigins([...config.origins]);
+  const hasAll = Boolean(await chrome.permissions.contains({ origins: normalizedAll }));
   if (hasAll) {
     return config;
   }
 
-  const minOrigins = getMinimumOptionalPermissionOrigins(providerId, config);
-  if (minOrigins.length === config.origins.length) {
+  const minOrigins = normalizePermissionOrigins(getMinimumOptionalPermissionOrigins(providerId, config));
+  if (minOrigins.length === normalizedAll.length) {
     return null;
   }
   const hasMinimum = Boolean(await chrome.permissions.contains({ origins: minOrigins }));

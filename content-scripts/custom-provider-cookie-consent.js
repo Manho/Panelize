@@ -22,12 +22,12 @@
   }
 
   const ancestorOrigins = location.ancestorOrigins;
-  const hasDirectExtensionParent = ancestorOrigins && typeof ancestorOrigins.length === 'number'
-    ? ancestorOrigins.length === 1 &&
-      typeof ancestorOrigins[0] === 'string' &&
-      /^(?:chrome|moz)-extension:\/\/[a-z0-9_-]+$/i.test(ancestorOrigins[0])
-    : /^(?:chrome|moz)-extension:\/\/[a-z0-9_-]+(?:\/|$)/i.test(String(document.referrer || ''));
-  if (!hasDirectExtensionParent) {
+  if (
+    !ancestorOrigins ||
+    ancestorOrigins.length !== 1 ||
+    typeof ancestorOrigins[0] !== 'string' ||
+    !/^(?:chrome|moz)-extension:\/\/[a-z0-9_-]+$/i.test(ancestorOrigins[0])
+  ) {
     return;
   }
 

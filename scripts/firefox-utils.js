@@ -1,5 +1,5 @@
 export const FIREFOX_GECKO_ID = 'panelize@panelize.dev';
-export const FIREFOX_MIN_VERSION = '140.0';
+export const FIREFOX_MIN_VERSION = '148.0';
 export const FIREFOX_DATA_COLLECTION_PERMISSIONS = Object.freeze({
   required: Object.freeze(['personalCommunications', 'websiteContent'])
 });
