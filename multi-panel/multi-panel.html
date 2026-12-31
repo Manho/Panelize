@@ -83,6 +83,19 @@
       </button>
     </div>
 
+    <!-- Firefox MV3 first-use host permissions prompt (hidden on Chrome & once granted) -->
+    <div id="firefox-permissions-banner" class="firefox-permissions-banner" role="status" hidden>
+      <svg class="firefox-permissions-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+      <span class="firefox-permissions-text">
+        <strong data-i18n="firefoxPermissionsBannerTitle">Site access needed in Firefox</strong>
+        <span data-i18n="firefoxPermissionsBannerDesc">Firefox requires your permission to load AI sites side by side and keep your sessions signed in.</span>
+      </span>
+      <div class="firefox-permissions-actions">
+        <button id="firefox-grant-permissions-btn" type="button" class="firefox-permissions-btn primary" data-i18n="firefoxPermissionsGrantBtn">Grant Site Access</button>
+        <button id="firefox-dismiss-permissions-btn" type="button" class="firefox-permissions-btn" data-i18n="firefoxPermissionsDismissBtn">Later</button>
+      </div>
+    </div>
+
     <!-- Main Content Area -->
     <div id="main-content">
       <!-- Panel Grid Container -->

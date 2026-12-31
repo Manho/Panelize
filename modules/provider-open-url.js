@@ -5,6 +5,7 @@ import {
   stripGoogleAccountPathPrefix
 } from './gemini-account.js';
 import { getGoogleProviderUrl, normalizeGoogleProviderMode } from './google-mode.js';
+import { extractApiPanelExtensionOrigin } from './browser-env.js';
 import { getProviderDescriptor } from './provider-registry.js';
 
 const QWEN_CN_NON_CONVERSATION_IDS = new Set(['new', 'new-chat', 'guest']);
@@ -183,13 +184,11 @@ function isMatchingApiPanelUrl(descriptor, rawUrl) {
   if (!descriptor || typeof rawUrl !== 'string') {
     return false;
   }
-  const match = /^(chrome-extension:\/\/[a-z0-9_-]+)\/api-panel\/api-panel\.html(?:\?[^#]*)?$/i.exec(
-    rawUrl
-  );
-  if (!match) {
+  const extensionOrigin = extractApiPanelExtensionOrigin(rawUrl);
+  if (!extensionOrigin) {
     return false;
   }
-  return descriptor.frameOrigins.includes(match[1]);
+  return descriptor.frameOrigins.includes(extensionOrigin);
 }
 
 export function isProviderFrameOrigin(providerId, origin) {

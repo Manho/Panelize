@@ -1,3 +1,4 @@
+import { extractExtensionOriginFromUrl } from './browser-env.js';
 import {
   BUILTIN_PROVIDER_DESCRIPTORS,
   CUSTOM_FRAME_RULE_ID_MAX,
@@ -46,21 +47,16 @@ const CUSTOM_API_CAPABILITIES = Object.freeze({
   snapshotStitch: true
 });
 
-const EXTENSION_ORIGIN_URL_PREFIX = /^(chrome-extension:\/\/[a-z0-9_-]+)(?:\/|$)/i;
-
 function resolveExtensionOrigin(explicitExtensionOrigin = null) {
-  if (typeof explicitExtensionOrigin === 'string') {
-    const match = EXTENSION_ORIGIN_URL_PREFIX.exec(explicitExtensionOrigin.trim());
-    if (match) {
-      return match[1];
-    }
+  const explicitOrigin = extractExtensionOriginFromUrl(explicitExtensionOrigin);
+  if (explicitOrigin) {
+    return explicitOrigin;
   }
 
   if (typeof chrome !== 'undefined' && typeof chrome?.runtime?.getURL === 'function') {
-    const runtimeBase = chrome.runtime.getURL('');
-    const match = typeof runtimeBase === 'string' ? EXTENSION_ORIGIN_URL_PREFIX.exec(runtimeBase) : null;
-    if (match) {
-      return match[1];
+    const runtimeOrigin = extractExtensionOriginFromUrl(chrome.runtime.getURL(''));
+    if (runtimeOrigin) {
+      return runtimeOrigin;
     }
   }
 

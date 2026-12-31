@@ -1,6 +1,7 @@
 // T073: Version Check Module
 // Checks for updates by comparing manifest version with GitHub
 
+import { isFirefoxExtension } from './browser-env.js';
 import { t } from './i18n.js';
 import { compareVersions } from './version-utils.js';
 
@@ -43,10 +44,15 @@ export async function loadVersionInfo() {
 
 /**
  * Fetch the latest published release from GitHub.
+ * Disabled on Firefox (AMO manages Firefox extension updates automatically).
  *
  * @returns {Promise<LatestReleaseInfo|null>} Latest release or null on error.
  */
 export async function fetchLatestRelease() {
+  if (isFirefoxExtension()) {
+    return null;
+  }
+
   // Network failures and non-2xx responses (including the unauthenticated API's
   // 403 rate limit) are expected and transient. Log them as warnings, since
   // console.error from extension pages shows up on chrome://extensions as an error.
@@ -106,6 +112,17 @@ export async function checkForUpdates() {
       releaseUrl: GITHUB_RELEASES_URL,
       downloadUrl: GITHUB_RELEASES_URL,
       error: t('errVersionInfoFailed')
+    };
+  }
+
+  if (isFirefoxExtension()) {
+    return {
+      updateAvailable: false,
+      currentVersion: localInfo.version,
+      latestVersion: null,
+      releaseUrl: GITHUB_RELEASES_URL,
+      downloadUrl: GITHUB_RELEASES_URL,
+      error: null
     };
   }
 

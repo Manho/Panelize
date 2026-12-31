@@ -124,4 +124,31 @@ describe('version checker', () => {
     });
     expect(result.error).toBeTruthy();
   });
+
+  it('skips GitHub update fetches entirely on Firefox', async () => {
+    const originalGetURL = chrome.runtime.getURL;
+    chrome.runtime.getURL = vi.fn(
+      (p = '') => `moz-extension://11112222-3333-4444-5555-666677778888/${p}`
+    );
+    chrome.runtime.getManifest = vi.fn(() => ({
+      version: '2.4.4',
+      browser_specific_settings: { gecko: { id: 'panelize@panelize.dev' } }
+    }));
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy;
+    try {
+      await expect(fetchLatestRelease()).resolves.toBeNull();
+      await expect(checkForUpdates()).resolves.toEqual({
+        updateAvailable: false,
+        currentVersion: '2.4.4',
+        latestVersion: null,
+        releaseUrl: getReleasesUrl(),
+        downloadUrl: getReleasesUrl(),
+        error: null
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      chrome.runtime.getURL = originalGetURL;
+    }
+  });
 });

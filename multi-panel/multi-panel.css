@@ -3692,3 +3692,89 @@ html.snapshot-hide-cursor *::after {
     max-width: 100%;
   }
 }
+
+/* ===== Firefox First-Use Host Permissions Banner ===== */
+.firefox-permissions-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #e8f0fe;
+  border-bottom: 1px solid #d2e3fc;
+  color: #1f2937;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.firefox-permissions-banner[hidden] {
+  display: none;
+}
+
+.firefox-permissions-icon {
+  color: #1976d2;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.firefox-permissions-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.firefox-permissions-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.firefox-permissions-btn {
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #1976d2;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.firefox-permissions-btn:hover {
+  background: rgba(25, 118, 210, 0.08);
+}
+
+.firefox-permissions-btn.primary {
+  background: #1976d2;
+  color: #fff;
+}
+
+.firefox-permissions-btn.primary:hover {
+  background: #1565c0;
+}
+
+[data-theme="dark"] .firefox-permissions-banner {
+  background: #1a3a5a;
+  border-bottom-color: #2c4f73;
+  color: #e8eaed;
+}
+
+[data-theme="dark"] .firefox-permissions-icon,
+[data-theme="dark"] .firefox-permissions-btn {
+  color: #64b5f6;
+}
+
+[data-theme="dark"] .firefox-permissions-btn:hover {
+  background: rgba(100, 181, 246, 0.12);
+}
+
+[data-theme="dark"] .firefox-permissions-btn.primary {
+  background: #64b5f6;
+  color: #1e1e1e;
+}
+
+[data-theme="dark"] .firefox-permissions-btn.primary:hover {
+  background: #90caf9;
+}

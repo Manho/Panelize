@@ -199,6 +199,17 @@
           </div>
         </div>
 
+        <div id="firefox-permissions-banner" class="firefox-permissions-banner" role="status" hidden>
+          <svg class="firefox-permissions-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+          <div class="firefox-permissions-copy">
+            <div class="firefox-permissions-title" data-i18n="firefoxPermissionsBannerTitle">Site access needed in Firefox</div>
+            <div class="firefox-permissions-desc" data-i18n="firefoxPermissionsBannerDesc">Firefox requires your permission to load AI sites side by side and keep your sessions signed in.</div>
+          </div>
+          <div class="firefox-permissions-actions">
+            <button type="button" id="firefox-grant-permissions-btn" class="btn btn-primary" data-i18n="firefoxPermissionsGrantBtn">Grant Site Access</button>
+          </div>
+        </div>
+
         <div class="provider-list" id="provider-list">
           <!-- Provider items will be dynamically generated -->
         </div>

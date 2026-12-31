@@ -11,7 +11,7 @@
   // web-accessible Multi-Panel page) keep the browser's default behavior.
   const ancestorOrigins = location.ancestorOrigins;
   const topOrigin = ancestorOrigins?.length ? ancestorOrigins[ancestorOrigins.length - 1] : '';
-  if (!topOrigin.startsWith('chrome-extension://')) {
+  if (!/^(?:chrome|moz)-extension:\/\//i.test(topOrigin)) {
     return;
   }
 

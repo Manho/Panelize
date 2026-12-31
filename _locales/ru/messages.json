@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "Количество панелей на экран обновлено"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Требуется доступ к сайтам в Firefox"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox требует вашего разрешения для параллельной загрузки AI-сайтов и сохранения активных сессий."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "Разрешить доступ к сайтам"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "Позже"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "Доступ к сайтам предоставлен. Перезагрузка панелей…"
   }
 }

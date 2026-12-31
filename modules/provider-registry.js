@@ -122,7 +122,7 @@ function freezeDescriptor(descriptor) {
   return frozen;
 }
 
-const EXTENSION_ORIGIN_PATTERN = /^chrome-extension:\/\/[a-z0-9_-]+$/i;
+const EXTENSION_ORIGIN_PATTERN = /^(?:chrome|moz)-extension:\/\/[a-z0-9_-]+$/i;
 
 function isExactExtensionOrigin(origin) {
   return typeof origin === 'string' && EXTENSION_ORIGIN_PATTERN.test(origin);
@@ -132,7 +132,7 @@ function isApiPanelExtensionUrl(rawUrl, expectedExtensionOrigin = null) {
   if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
     return false;
   }
-  const match = /^(chrome-extension:\/\/[a-z0-9_-]+)\/api-panel\/api-panel\.html(?:\?[^#]*)?$/i.exec(
+  const match = /^((?:chrome|moz)-extension:\/\/[a-z0-9_-]+)\/api-panel\/api-panel\.html(?:\?[^#]*)?$/i.exec(
     rawUrl
   );
   if (!match) {

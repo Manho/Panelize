@@ -1348,5 +1348,20 @@
   },
   "msgPanelsPerPageUpdated": {
     "message": "Nombre de panneaux par page mis à jour"
+  },
+  "firefoxPermissionsBannerTitle": {
+    "message": "Accès aux sites requis dans Firefox"
+  },
+  "firefoxPermissionsBannerDesc": {
+    "message": "Firefox nécessite votre autorisation pour charger les sites d’IA côte à côte et conserver vos sessions connectées."
+  },
+  "firefoxPermissionsGrantBtn": {
+    "message": "Autoriser l’accès aux sites"
+  },
+  "firefoxPermissionsDismissBtn": {
+    "message": "Plus tard"
+  },
+  "firefoxPermissionsGrantedMsg": {
+    "message": "Accès aux sites autorisé. Rechargement des panneaux…"
   }
 }

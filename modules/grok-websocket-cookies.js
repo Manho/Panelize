@@ -1,3 +1,4 @@
+import { isFirefoxExtension } from './browser-env.js';
 import { DEFAULT_PROVIDER_IDS } from './provider-defaults.js';
 
 export const GROK_PROVIDER_ID = 'grok';
@@ -85,6 +86,9 @@ export function formatGrokWebSocketCookieHeader(cookies) {
  * by its removal event.
  */
 export function isGrokWebSocketCookieChange(changeInfo) {
+  if (isFirefoxExtension()) {
+    return false;
+  }
   const cookie = changeInfo?.cookie;
   return isGrokCookieDomain(cookie?.domain) && isForwardedCookie(cookie);
 }
@@ -98,9 +102,13 @@ export function isGrokWebSocketCookieChange(changeInfo) {
  * before the tab list is updated.
  */
 export function getExtensionTopDomains() {
+  if (isFirefoxExtension()) {
+    return null;
+  }
+  const dnr = typeof chrome === 'undefined' ? null : chrome.declarativeNetRequest;
+  const conditionKeys = dnr ? dnr['RuleConditionKeys'] : null;
   if (
-    typeof chrome === 'undefined' ||
-    chrome.declarativeNetRequest?.RuleConditionKeys?.TOP_DOMAINS !== 'topDomains' ||
+    conditionKeys?.TOP_DOMAINS !== 'topDomains' ||
     typeof chrome.runtime?.id !== 'string' ||
     chrome.runtime.id.length === 0
   ) {
@@ -405,6 +413,11 @@ export async function upgradeGrokConsentCookies(cookies) {
  *   consent cookies; only set when a Multi-Panel page is about to load Grok.
  */
 export async function reconcileGrokWebSocketCookies({ upgradeConsentCookies = false } = {}) {
+  // Firefox/Gecko grants full first-party cookies (including wss:// handshakes)
+  // natively once host_permissions are granted; skip the Chromium DNR shim.
+  if (isFirefoxExtension()) {
+    return;
+  }
   if (
     typeof chrome === 'undefined' ||
     !chrome.declarativeNetRequest?.getSessionRules ||

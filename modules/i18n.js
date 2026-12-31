@@ -121,6 +121,54 @@ export function t(key, substitutions = null) {
   return key;
 }
 
+const ALLOWED_LOCALIZED_HTML_TAGS = new Set(['BR', 'STRONG', 'B', 'EM', 'I', 'SMALL', 'CODE']);
+
+/**
+ * Safely render simple localized HTML markup (e.g. `<br>`, `<strong>`, `<small>`)
+ * into an element using DOMParser + an explicit tag allowlist, without assigning
+ * to `innerHTML`.
+ *
+ * @param {HTMLElement} element
+ * @param {string} markup
+ */
+export function renderSafeLocalizedHtml(element, markup) {
+  if (!element) {
+    return;
+  }
+  const text = String(markup ?? '');
+  const ownerDoc = element.ownerDocument || document;
+
+  if (typeof DOMParser !== 'function') {
+    element.textContent = text.replace(/<[^>]*>/g, '');
+    return;
+  }
+
+  const parsed = new DOMParser().parseFromString(text, 'text/html');
+  const fragment = ownerDoc.createDocumentFragment();
+
+  const appendSanitized = (sourceNode, targetParent) => {
+    for (const child of Array.from(sourceNode.childNodes)) {
+      if (child.nodeType === 3) {
+        targetParent.appendChild(ownerDoc.createTextNode(child.nodeValue || ''));
+      } else if (child.nodeType === 1) {
+        const tag = child.tagName.toUpperCase();
+        if (ALLOWED_LOCALIZED_HTML_TAGS.has(tag)) {
+          const safeEl = ownerDoc.createElement(tag.toLowerCase());
+          if (tag !== 'BR') {
+            appendSanitized(child, safeEl);
+          }
+          targetParent.appendChild(safeEl);
+        } else {
+          appendSanitized(child, targetParent);
+        }
+      }
+    }
+  };
+
+  appendSanitized(parsed.body, fragment);
+  element.replaceChildren(fragment);
+}
+
 /**
  * Translate all elements with data-i18n attribute
  * @param {HTMLElement} root - Root element to search (default: document)
@@ -138,7 +186,7 @@ export function translatePage(root = document) {
   root.querySelectorAll('[data-i18n-html]').forEach(element => {
     const key = element.getAttribute('data-i18n-html');
     if (key) {
-      element.innerHTML = t(key);
+      renderSafeLocalizedHtml(element, t(key));
     }
   });
 

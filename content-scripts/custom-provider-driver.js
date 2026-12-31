@@ -879,6 +879,12 @@
     }
 
     // Fallback 1: synthetic ClipboardEvent('paste') for editors that ignore execCommand.
+    // Skip on Gecko/Firefox where Xray strips isolated-world DataTransfer text to "".
+    const isGeckoXray =
+      (typeof EXTENSION_ORIGIN === 'string' && EXTENSION_ORIGIN.startsWith('moz-extension://')) ||
+      typeof window.wrappedJSObject !== 'undefined' ||
+      (typeof navigator !== 'undefined' && /\bFirefox\/\d+/i.test(navigator.userAgent || ''));
+    if (!isGeckoXray) {
     try {
       const dataTransfer = new DataTransfer();
       dataTransfer.setData('text/plain', text);
@@ -908,6 +914,7 @@
       }
     } catch {
       // Ignore ClipboardEvent construction errors.
+    }
     }
 
     // Fallback 2: cancelable beforeinput + uncontrolled DOM text node fallback.
