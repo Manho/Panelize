@@ -6762,6 +6762,231 @@ function setupEventListeners() {
     event.preventDefault();
     restoreMaximizedPanel();
   });
+
+  // Mouse-wheel horizontal navigation on #panel-grid scrollbar / chrome and .panel-header bars
+  setupPanelGridWheelNavigation(document.getElementById('panel-grid'));
+}
+
+// ===== Panel Grid Horizontal Wheel Navigation (Issue #173) =====
+const PANEL_GRID_WHEEL_COOLDOWN_MS = 140;
+const PANEL_GRID_WHEEL_ANIMATION_WINDOW_MS = 500;
+const PANEL_GRID_SNAP_TOLERANCE_PX = 8;
+
+function isVerticallyScrollableAncestor(element, stopAt) {
+  let current = element;
+  while (
+    current &&
+    current !== stopAt &&
+    current !== document.body &&
+    current !== document.documentElement
+  ) {
+    if (current.scrollHeight > current.clientHeight + 1) {
+      const overflowY = typeof getComputedStyle === 'function'
+        ? getComputedStyle(current).overflowY
+        : '';
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return true;
+      }
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+export function isPanelGridWheelTarget(panelGrid, rawTarget) {
+  if (!panelGrid || !rawTarget) {
+    return false;
+  }
+  const target = rawTarget.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+  if (!target || typeof target.closest !== 'function') {
+    return false;
+  }
+  if (target !== panelGrid && !panelGrid.contains(target)) {
+    return false;
+  }
+  if (target.closest(
+    '#input-bar, #input-section, .modal, .add-panel-menu, .provider-switcher-menu, [role="menu"], select, textarea, input'
+  )) {
+    return false;
+  }
+  if (isVerticallyScrollableAncestor(target, panelGrid)) {
+    return false;
+  }
+  if (target === panelGrid) {
+    return true;
+  }
+  if (target.closest('.panel-resize-handles')) {
+    return true;
+  }
+  if (target.closest('.panel-header')) {
+    return true;
+  }
+  return false;
+}
+
+export function computePanelGridSnapTargets(panelGrid) {
+  if (!panelGrid) {
+    return [0];
+  }
+  const maxScrollLeft = Math.max(0, Math.round(panelGrid.scrollWidth - panelGrid.clientWidth));
+  if (maxScrollLeft <= 1) {
+    return [0];
+  }
+
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(panelGrid) : null;
+  const scrollPaddingLeft = parseFloat(style?.scrollPaddingLeft) || 0;
+  const paddingLeft = parseFloat(style?.paddingLeft) || 0;
+  const gridRect = typeof panelGrid.getBoundingClientRect === 'function'
+    ? panelGrid.getBoundingClientRect()
+    : { left: 0 };
+  const currentScrollLeft = panelGrid.scrollLeft || 0;
+
+  const items = Array.from(panelGrid.querySelectorAll(':scope > .panel-item')).filter((el) => {
+    if (el.hidden) {
+      return false;
+    }
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    if (rect && rect.width > 0) {
+      return true;
+    }
+    return (el.offsetWidth || 0) > 0;
+  });
+
+  const rawTargets = [0];
+  items.forEach((el, index) => {
+    const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    const itemLeft = rect && rect.width > 0
+      ? rect.left - gridRect.left + currentScrollLeft
+      : (el.offsetLeft || 0);
+    const adjusted = Math.round(itemLeft - scrollPaddingLeft);
+    const normalized = index === 0 && adjusted <= paddingLeft + 2 ? 0 : adjusted;
+    const clamped = Math.max(0, Math.min(maxScrollLeft, normalized));
+    rawTargets.push(clamped);
+  });
+  rawTargets.push(maxScrollLeft);
+
+  rawTargets.sort((a, b) => a - b);
+  const targets = [];
+  for (const pos of rawTargets) {
+    if (targets.length === 0 || pos - targets[targets.length - 1] > PANEL_GRID_SNAP_TOLERANCE_PX) {
+      targets.push(pos);
+    } else if (pos === maxScrollLeft) {
+      targets[targets.length - 1] = maxScrollLeft;
+    }
+  }
+  return targets;
+}
+
+export function resolveNextPanelGridScrollTarget(currentScrollLeft, direction, snapTargets) {
+  if (!Array.isArray(snapTargets) || snapTargets.length === 0 || direction === 0) {
+    return null;
+  }
+  if (direction > 0) {
+    for (const target of snapTargets) {
+      if (target > currentScrollLeft + PANEL_GRID_SNAP_TOLERANCE_PX) {
+        return target;
+      }
+    }
+    return null;
+  }
+  for (let i = snapTargets.length - 1; i >= 0; i -= 1) {
+    if (snapTargets[i] < currentScrollLeft - PANEL_GRID_SNAP_TOLERANCE_PX) {
+      return snapTargets[i];
+    }
+  }
+  return null;
+}
+
+export function createPanelGridWheelHandler(panelGrid, {
+  cooldownMs = PANEL_GRID_WHEEL_COOLDOWN_MS,
+  animationWindowMs = PANEL_GRID_WHEEL_ANIMATION_WINDOW_MS,
+  now = () => Date.now(),
+  isOverlayOpen = () => isAnyModalOrMenuOpen()
+} = {}) {
+  let lastStepAt = -Infinity;
+  let lastStepFrom = 0;
+  let lastStepTarget = 0;
+
+  return function handlePanelGridWheel(event) {
+    if (!panelGrid || !event || event.defaultPrevented) {
+      return false;
+    }
+    if (panelGrid.classList.contains('has-maximized-panel')) {
+      return false;
+    }
+    if (
+      document.body?.classList?.contains('panel-resizing') ||
+      document.body?.classList?.contains('panel-reordering')
+    ) {
+      return false;
+    }
+    if (isOverlayOpen()) {
+      return false;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+    if (!Number.isFinite(event.deltaY) || event.deltaY === 0 || Math.abs(event.deltaX || 0) > 0) {
+      return false;
+    }
+    const maxScrollLeft = panelGrid.scrollWidth - panelGrid.clientWidth;
+    if (maxScrollLeft <= 1) {
+      return false;
+    }
+    if (!isPanelGridWheelTarget(panelGrid, event.target)) {
+      return false;
+    }
+
+    event.preventDefault();
+
+    const timestamp = now();
+    if (timestamp - lastStepAt < cooldownMs) {
+      return true;
+    }
+
+    const currentScrollLeft = Math.round(panelGrid.scrollLeft || 0);
+    const minBound = Math.min(lastStepFrom, lastStepTarget) - PANEL_GRID_SNAP_TOLERANCE_PX;
+    const maxBound = Math.max(lastStepFrom, lastStepTarget) + PANEL_GRID_SNAP_TOLERANCE_PX;
+    const isAnimatingPreviousStep = (
+      timestamp - lastStepAt < animationWindowMs &&
+      currentScrollLeft >= minBound &&
+      currentScrollLeft <= maxBound &&
+      Math.abs(currentScrollLeft - lastStepTarget) > PANEL_GRID_SNAP_TOLERANCE_PX
+    );
+    const baseScrollLeft = isAnimatingPreviousStep ? lastStepTarget : currentScrollLeft;
+
+    const direction = event.deltaY > 0 ? 1 : -1;
+    const snapTargets = computePanelGridSnapTargets(panelGrid);
+    const nextTarget = resolveNextPanelGridScrollTarget(baseScrollLeft, direction, snapTargets);
+    if (nextTarget === null) {
+      return true;
+    }
+
+    lastStepAt = timestamp;
+    lastStepFrom = currentScrollLeft;
+    lastStepTarget = nextTarget;
+
+    const prefersReducedMotion = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof panelGrid.scrollTo === 'function') {
+      panelGrid.scrollTo({
+        left: nextTarget,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth'
+      });
+    } else {
+      panelGrid.scrollLeft = nextTarget;
+    }
+    return true;
+  };
+}
+
+function setupPanelGridWheelNavigation(panelGrid) {
+  if (!panelGrid || panelGrid.dataset.wheelNavBound === 'true') {
+    return;
+  }
+  panelGrid.dataset.wheelNavBound = 'true';
+  panelGrid.addEventListener('wheel', createPanelGridWheelHandler(panelGrid), { passive: false });
 }
 
 function resizeTextarea() {
