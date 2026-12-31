@@ -33,8 +33,8 @@ import {
   isCapturePermissionError
 } from '../modules/tab-capture.js';
 import {
-  getReleaseAssetName,
-  getReleaseTarget
+  checkForUpdates,
+  fetchLatestRelease
 } from '../modules/version-checker.js';
 
 const MOZ_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -213,13 +213,29 @@ describe('Firefox verified Gecko defects & cross-browser compatibility', () => {
       expect(tabsCreate).toHaveBeenLastCalledWith({ url: 'edge://extensions/shortcuts' });
     });
 
-    it('selects Firefox .xpi or default .zip release assets from manifest', () => {
-      expect(getReleaseTarget({ browser_specific_settings: { gecko: { id: GECKO_ID } } })).toBe(
-        'firefox'
-      );
-      expect(getReleaseTarget({})).toBe('default');
-      expect(getReleaseAssetName('2.5.0', 'firefox')).toBe('panelize-2.5.0-firefox.xpi');
-      expect(getReleaseAssetName('2.5.0', 'default')).toBe('panelize-2.5.0-release.zip');
+    it('disables GitHub update checking on Firefox without calling fetch', async () => {
+      chrome.runtime.id = GECKO_ID;
+      chrome.runtime.getURL = vi.fn((p = '') => `moz-extension://${MOZ_UUID}/${p}`);
+      chrome.runtime.getManifest = vi.fn(() => ({
+        version: '2.4.4',
+        browser_specific_settings: { gecko: { id: GECKO_ID } }
+      }));
+      const fetchSpy = vi.fn();
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = fetchSpy;
+      try {
+        await expect(fetchLatestRelease()).resolves.toBeNull();
+        const result = await checkForUpdates();
+        expect(result).toMatchObject({
+          updateAvailable: false,
+          currentVersion: '2.4.4',
+          latestVersion: null,
+          error: null
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        globalThis.fetch = prevFetch;
+      }
     });
   });
 

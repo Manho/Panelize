@@ -1,13 +1,12 @@
 // T073: Version Check Module
 // Checks for updates by comparing manifest version with GitHub
 
+import { isFirefoxExtension } from './browser-env.js';
 import { t } from './i18n.js';
 import { compareVersions } from './version-utils.js';
 
 const GITHUB_LATEST_RELEASE_URL = 'https://api.github.com/repos/Manho/Panelize/releases/latest';
 const GITHUB_RELEASES_URL = 'https://github.com/Manho/Panelize/releases/latest';
-const RELEASE_TARGET_FIREFOX = 'firefox';
-const RELEASE_TARGET_DEFAULT = 'default';
 
 /**
  * @typedef {Object} LatestReleaseInfo
@@ -45,10 +44,15 @@ export async function loadVersionInfo() {
 
 /**
  * Fetch the latest published release from GitHub.
+ * Disabled on Firefox (AMO manages Firefox extension updates automatically).
  *
  * @returns {Promise<LatestReleaseInfo|null>} Latest release or null on error.
  */
-export async function fetchLatestRelease(releaseTarget = RELEASE_TARGET_DEFAULT) {
+export async function fetchLatestRelease() {
+  if (isFirefoxExtension()) {
+    return null;
+  }
+
   // Network failures and non-2xx responses (including the unauthenticated API's
   // 403 rate limit) are expected and transient. Log them as warnings, since
   // console.error from extension pages shows up on chrome://extensions as an error.
@@ -74,7 +78,7 @@ export async function fetchLatestRelease(releaseTarget = RELEASE_TARGET_DEFAULT)
     }
 
     const version = versionMatch[1];
-    const expectedAssetName = getReleaseAssetName(version, releaseTarget);
+    const expectedAssetName = `panelize-${version}-release.zip`;
     const releaseAsset = Array.isArray(release.assets)
       ? release.assets.find(asset => asset?.name === expectedAssetName)
       : null;
@@ -111,8 +115,18 @@ export async function checkForUpdates() {
     };
   }
 
-  const releaseTarget = getReleaseTarget(localInfo.manifest);
-  const latestRelease = await fetchLatestRelease(releaseTarget);
+  if (isFirefoxExtension()) {
+    return {
+      updateAvailable: false,
+      currentVersion: localInfo.version,
+      latestVersion: null,
+      releaseUrl: GITHUB_RELEASES_URL,
+      downloadUrl: GITHUB_RELEASES_URL,
+      error: null
+    };
+  }
+
+  const latestRelease = await fetchLatestRelease();
   if (!latestRelease) {
     return {
       updateAvailable: false,
@@ -144,30 +158,4 @@ export async function checkForUpdates() {
  */
 export function getReleasesUrl() {
   return GITHUB_RELEASES_URL;
-}
-
-/**
- * Detect which published package is compatible with the installed manifest.
- *
- * @param {Object} manifest Installed extension manifest.
- * @returns {'firefox'|'default'} Release target.
- */
-export function getReleaseTarget(manifest) {
-  return manifest?.browser_specific_settings?.gecko
-    ? RELEASE_TARGET_FIREFOX
-    : RELEASE_TARGET_DEFAULT;
-}
-
-/**
- * Build the expected GitHub Release asset name for a browser target.
- *
- * @param {string} version Release version.
- * @param {'firefox'|'default'} [releaseTarget] Release target.
- * @returns {string} Expected asset filename.
- */
-export function getReleaseAssetName(version, releaseTarget = RELEASE_TARGET_DEFAULT) {
-  if (releaseTarget === RELEASE_TARGET_FIREFOX) {
-    return `panelize-${version}-firefox.xpi`;
-  }
-  return `panelize-${version}-release.zip`;
 }

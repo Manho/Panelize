@@ -58,6 +58,19 @@ jobs:
       - name: Build release packages
         run: npm run release:package
 
+      - name: Build and lint Firefox package
+        run: |
+          npm run lint:firefox
+          npm run package:firefox
+
+      - name: Upload unsigned Firefox package for AMO
+        uses: actions/upload-artifact@v4
+        with:
+          name: panelize-${{ inputs.version }}-firefox-amo-unsigned
+          path: dist/panelize-${{ inputs.version }}-firefox.zip
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload release zip
         uses: actions/upload-artifact@v4
         with:

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +72,15 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     expect(ffManifest.declarative_net_request).toBeUndefined();
     expect(ffManifest.permissions).toContain('declarativeNetRequest');
     expect(ffManifest.permissions).toContain('declarativeNetRequestWithHostAccess');
+
+    // P2-B: Drop unused `cookies` permission on Firefox while root Chrome manifest keeps it
+    expect(baseManifest.permissions).toContain('cookies');
+    expect(ffManifest.permissions).not.toContain('cookies');
+
+    // P2-E: Strip unused GitHub update-checker host origins on Firefox (keep wss://grok.com/*)
+    expect(ffManifest.host_permissions).not.toContain('*://api.github.com/*');
+    expect(ffManifest.host_permissions).not.toContain('*://raw.githubusercontent.com/*');
+    expect(ffManifest.host_permissions).toContain('wss://grok.com/*');
   });
 
   it('throws when background.service_worker is missing', () => {
@@ -106,24 +116,41 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     ).rejects.toThrow(/unsafe Firefox build output directory/i);
   });
 
-  it('packages a deterministic AMO-ready Firefox zip with manifest.json at root and zero forbidden entries', async () => {
+  it('packages a cross-platform deterministic AMO-ready Firefox zip with identical SHA-256 across >2s interval', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'panelize-ff-zip-test-'));
     tempDirs.push(tmpDir);
-    const outDir = path.join(tmpDir, 'firefox');
-    const zipOut = path.join(tmpDir, 'panelize-firefox.zip');
+    const outDir1 = path.join(tmpDir, 'firefox-1');
+    const outDir2 = path.join(tmpDir, 'firefox-2');
+    const zipOut1 = path.join(tmpDir, 'panelize-firefox-1.zip');
+    const zipOut2 = path.join(tmpDir, 'panelize-firefox-2.zip');
 
-    const result = await buildFirefoxExtension({
+    const result1 = await buildFirefoxExtension({
       repoRoot: REPO_ROOT,
-      outDir,
+      outDir: outDir1,
       zip: true,
-      zipOut
+      zipOut: zipOut1
     });
 
-    expect(result.zipPath).toBe(zipOut);
-    expect(result.entryCount).toBeGreaterThan(50);
-    const stat = await fs.stat(zipOut);
-    expect(stat.size).toBeGreaterThan(10000);
-  });
+    // Pause > 2000ms to cross zip's 2-second DOS timestamp granularity
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+
+    const result2 = await buildFirefoxExtension({
+      repoRoot: REPO_ROOT,
+      outDir: outDir2,
+      zip: true,
+      zipOut: zipOut2
+    });
+
+    expect(result1.zipPath).toBe(zipOut1);
+    expect(result1.entryCount).toBeGreaterThan(50);
+    expect(result2.entryCount).toBe(result1.entryCount);
+
+    const [buf1, buf2] = await Promise.all([fs.readFile(zipOut1), fs.readFile(zipOut2)]);
+    const sha1 = crypto.createHash('sha256').update(buf1).digest('hex');
+    const sha2 = crypto.createHash('sha256').update(buf2).digest('hex');
+    expect(buf1.length).toBeGreaterThan(10000);
+    expect(sha2).toBe(sha1);
+  }, 15000);
 
   it('builds dist/firefox with all referenced assets and excludes dev files and static rules/', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'panelize-ff-build-test-'));

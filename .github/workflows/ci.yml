@@ -34,6 +34,11 @@ jobs:
       - name: Unit tests
         run: npx vitest run --exclude='tests/e2e/**'
 
+      - name: Build and lint Firefox package
+        run: |
+          npm run lint:firefox
+          npm run package:firefox
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25

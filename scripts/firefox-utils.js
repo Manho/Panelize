@@ -4,6 +4,12 @@ export const FIREFOX_DATA_COLLECTION_PERMISSIONS = Object.freeze({
   required: Object.freeze(['personalCommunications', 'websiteContent'])
 });
 
+const FIREFOX_REMOVED_PERMISSIONS = new Set(['cookies']);
+const FIREFOX_REMOVED_HOST_PERMISSIONS = new Set([
+  '*://api.github.com/*',
+  '*://raw.githubusercontent.com/*'
+]);
+
 /**
  * Transform Panelize's Chrome MV3 manifest into a Firefox MV3 manifest
  * without mutating the source object or root manifest.json.
@@ -12,6 +18,8 @@ export const FIREFOX_DATA_COLLECTION_PERMISSIONS = Object.freeze({
  * - background.service_worker -> background.scripts (module event page)
  * - options_page -> options_ui ({ page, open_in_tab: true })
  * - browser_specific_settings.gecko with required data_collection_permissions
+ * - removes unused `cookies` permission (Gecko first-party cookie exemption handles
+ *   embedded-frame cookies natively) and unused GitHub update-checker host origins
  * - removes unscoped static declarative_net_request ruleset (`bypass_headers`);
  *   Firefox uses MV3 Quad-Locked Session DNR scoped to active Multi-Panel tabs.
  *
@@ -46,6 +54,18 @@ export function createFirefoxManifest(baseManifest, options = {}) {
     page: optionsPage,
     open_in_tab: true
   };
+
+  if (Array.isArray(manifest.permissions)) {
+    manifest.permissions = manifest.permissions.filter(
+      (permission) => !FIREFOX_REMOVED_PERMISSIONS.has(permission)
+    );
+  }
+
+  if (Array.isArray(manifest.host_permissions)) {
+    manifest.host_permissions = manifest.host_permissions.filter(
+      (origin) => !FIREFOX_REMOVED_HOST_PERMISSIONS.has(origin)
+    );
+  }
 
   manifest.browser_specific_settings = {
     ...(manifest.browser_specific_settings || {}),

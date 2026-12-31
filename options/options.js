@@ -3007,11 +3007,11 @@ async function isWebStoreInstall() {
   }
 }
 
-// Hide update checking UI for web store installations
+// Hide update checking UI for web store installations and Firefox (AMO handles updates)
 async function hideUpdateCheckingIfNeeded() {
-  const isFromStore = await isWebStoreInstall();
+  const shouldHideUpdateChecking = isFirefoxExtension() || (await isWebStoreInstall());
 
-  if (isFromStore) {
+  if (shouldHideUpdateChecking) {
     // Hide "Check for Updates" button
     const checkUpdatesBtn = document.getElementById('check-updates-btn');
     if (checkUpdatesBtn) {
@@ -3034,7 +3034,7 @@ async function hideUpdateCheckingIfNeeded() {
     }
   }
 
-  return isFromStore;
+  return shouldHideUpdateChecking;
 }
 
 function updateShortcutHelperVisibility(isEnabled) {
@@ -4797,6 +4797,9 @@ async function loadVersionDisplay(shouldCheckForUpdates = true) {
 }
 
 async function performVersionCheck() {
+  if (isFirefoxExtension()) {
+    return;
+  }
   const button = document.getElementById('check-updates-btn');
   const statusDiv = document.getElementById('update-status');
   const downloadLink = document.getElementById('download-latest-link');

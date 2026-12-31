@@ -126,6 +126,15 @@ export async function packageFirefoxZip({ unpackedDir, zipPath, manifest }) {
     throw new Error('Firefox unpacked directory is missing manifest.json');
   }
 
+  // Normalize file modes and mtimes so zip output is cross-platform deterministic
+  // (identical SHA-256 across repeated builds past zip's 2-second timestamp granularity).
+  const fixedMtime = new Date('2020-01-01T00:00:00Z');
+  for (const relPath of sortedFiles) {
+    const absPath = path.join(absUnpackedDir, relPath);
+    await fs.chmod(absPath, 0o644);
+    await fs.utimes(absPath, fixedMtime, fixedMtime);
+  }
+
   execFileSync('zip', ['-q', '-X', '-@', absZipPath], {
     cwd: absUnpackedDir,
     input: `${sortedFiles.join('\n')}\n`,
