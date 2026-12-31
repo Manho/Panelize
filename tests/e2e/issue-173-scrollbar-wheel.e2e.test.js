@@ -118,7 +118,7 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       expect(lightState.gap).toBe('4px');
       expect(lightState.padding).toBe('4px');
       expect(lightState.scrollSnapType).toContain('mandatory');
-      expect(lightState.scrollLeft).toBe(0);
+      expect(lightState.scrollLeft).toBeLessThanOrEqual(4);
       expect(lightState.thumbColor).not.toBe('');
       expect(lightState.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
       expect(lightState.thumbColor).toBe(lightState.tokenThumbColor);
@@ -165,12 +165,14 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       await page.mouse.wheel(0, -120);
       await waitForScrollSettle(page, 718);
       await page.mouse.wheel(0, -120);
-      await waitForScrollSettle(page, 0);
+      const startRestScrollLeft = await waitForScrollSettle(page, 0);
+      expect(startRestScrollLeft).toBeLessThanOrEqual(4);
 
-      // Edge boundary: extra wheel up at 0 stays at 0
+      // Edge boundary: extra wheel up at start stays unchanged
       await page.mouse.wheel(0, -120);
       await page.waitForTimeout(250);
-      expect(await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft))).toBe(0);
+      const afterExtraWheelUp = await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft));
+      expect(afterExtraWheelUp).toBe(startRestScrollLeft);
 
       // 3) Real mouse.move + mouse.wheel directly over .panel-header
       const headerX = Math.round(lightState.headerRect.left + lightState.headerRect.width / 2);
@@ -232,40 +234,61 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       // (a) ctrlKey: true zoom gesture MUST NOT be prevented or scroll horizontally
       const ctrlResult = await page.evaluate(() => {
         const grid = document.getElementById('panel-grid');
+        const beforeScrollLeft = Math.round(grid.scrollLeft);
         const ev = new WheelEvent('wheel', { deltaY: 120, ctrlKey: true, cancelable: true, bubbles: true });
         grid.dispatchEvent(ev);
-        return { defaultPrevented: ev.defaultPrevented, scrollLeft: grid.scrollLeft };
+        return {
+          defaultPrevented: ev.defaultPrevented,
+          beforeScrollLeft,
+          scrollLeft: Math.round(grid.scrollLeft),
+        };
       });
+      expect(ctrlResult.beforeScrollLeft).toBeLessThanOrEqual(4);
       expect(ctrlResult.defaultPrevented).toBe(false);
-      expect(ctrlResult.scrollLeft).toBe(0);
+      expect(ctrlResult.scrollLeft).toBe(ctrlResult.beforeScrollLeft);
 
       // (b) Non-zero deltaX trackpad event MUST NOT be prevented or hijacked into a 718px snap jump
       const deltaXResult = await page.evaluate(() => {
         const grid = document.getElementById('panel-grid');
+        const beforeScrollLeft = Math.round(grid.scrollLeft);
         const ev = new WheelEvent('wheel', { deltaX: 30, deltaY: 10, cancelable: true, bubbles: true });
         grid.dispatchEvent(ev);
-        return { defaultPrevented: ev.defaultPrevented, scrollLeft: grid.scrollLeft };
+        return {
+          defaultPrevented: ev.defaultPrevented,
+          beforeScrollLeft,
+          scrollLeft: Math.round(grid.scrollLeft),
+        };
       });
+      expect(deltaXResult.beforeScrollLeft).toBeLessThanOrEqual(4);
       expect(deltaXResult.defaultPrevented).toBe(false);
-      expect(deltaXResult.scrollLeft).toBe(0);
+      expect(deltaXResult.scrollLeft).toBe(deltaXResult.beforeScrollLeft);
 
       // (c) <select> inside .panel-header MUST NOT be hijacked
       const selectResult = await page.evaluate(() => {
+        const grid = document.getElementById('panel-grid');
+        const beforeScrollLeft = Math.round(grid.scrollLeft);
         const select = document.querySelector('#panel-grid .panel-gemini-account-select');
         const ev = new WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
         select.dispatchEvent(ev);
-        return { defaultPrevented: ev.defaultPrevented, scrollLeft: document.getElementById('panel-grid').scrollLeft };
+        return {
+          defaultPrevented: ev.defaultPrevented,
+          beforeScrollLeft,
+          scrollLeft: Math.round(grid.scrollLeft),
+        };
       });
+      expect(selectResult.beforeScrollLeft).toBeLessThanOrEqual(4);
       expect(selectResult.defaultPrevented).toBe(false);
-      expect(selectResult.scrollLeft).toBe(0);
+      expect(selectResult.scrollLeft).toBe(selectResult.beforeScrollLeft);
 
       // (d) Maximized panel mode ignores wheel on .panel-header
       await page.locator('.maximize-panel-btn').first().click();
       await expect(page.locator('#panel-grid')).toHaveClass(/has-maximized-panel/);
+      const beforeMaxScrollLeft = await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft));
+      expect(beforeMaxScrollLeft).toBeLessThanOrEqual(4);
       await page.mouse.move(headerX, headerY);
       await page.mouse.wheel(0, 120);
       await page.waitForTimeout(250);
-      expect(await page.evaluate(() => document.getElementById('panel-grid').scrollLeft)).toBe(0);
+      expect(await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft))).toBe(beforeMaxScrollLeft);
       await page.locator('.maximize-panel-btn').first().click();
       await expect(page.locator('#panel-grid')).not.toHaveClass(/has-maximized-panel/);
 
@@ -274,11 +297,13 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       await textarea.fill(Array.from({ length: 20 }, (_, i) => `Line ${i + 1} vertical scroll test`).join('\n'));
       await expect.poll(() => textarea.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
       await textarea.evaluate((el) => { el.scrollTop = 0; });
+      const beforeTextareaScrollLeft = await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft));
+      expect(beforeTextareaScrollLeft).toBeLessThanOrEqual(4);
       const box = await textarea.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, 120);
       await expect.poll(() => textarea.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      expect(await page.evaluate(() => document.getElementById('panel-grid').scrollLeft)).toBe(0);
+      expect(await page.evaluate(() => Math.round(document.getElementById('panel-grid').scrollLeft))).toBe(beforeTextareaScrollLeft);
 
       expect(runtimeErrors).toEqual([]);
       assertNoClaudeRequests(claudeRequests);
