@@ -31,6 +31,8 @@ function getGridState(page) {
   return page.evaluate(() => {
     const grid = document.getElementById('panel-grid');
     const style = getComputedStyle(grid);
+    const thumbStyle = getComputedStyle(grid, '::-webkit-scrollbar-thumb');
+    const trackStyle = getComputedStyle(grid, '::-webkit-scrollbar-track');
     const rect = grid.getBoundingClientRect();
     const header = grid.querySelector('.panel-header');
     const headerRect = header.getBoundingClientRect();
@@ -38,8 +40,8 @@ function getGridState(page) {
     probe.style.cssText = 'position:fixed;visibility:hidden;color:var(--grid-scrollbar-thumb);background-color:var(--grid-scrollbar-track);';
     grid.appendChild(probe);
     const probeStyle = getComputedStyle(probe);
-    const thumbColor = probeStyle.color;
-    const trackColor = probeStyle.backgroundColor;
+    const tokenThumbColor = probeStyle.color;
+    const tokenTrackColor = probeStyle.backgroundColor;
     probe.remove();
 
     return {
@@ -53,8 +55,10 @@ function getGridState(page) {
       gap: style.gap,
       padding: style.padding,
       scrollSnapType: style.scrollSnapType,
-      thumbColor,
-      trackColor,
+      thumbColor: thumbStyle.backgroundColor,
+      trackColor: trackStyle.backgroundColor,
+      tokenThumbColor,
+      tokenTrackColor,
       gridRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
       headerRect: { left: headerRect.left, top: headerRect.top, width: headerRect.width, height: headerRect.height },
     };
@@ -115,11 +119,18 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       expect(lightState.padding).toBe('4px');
       expect(lightState.scrollSnapType).toContain('mandatory');
       expect(lightState.scrollLeft).toBe(0);
+      expect(lightState.thumbColor).not.toBe('');
+      expect(lightState.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(lightState.thumbColor).toBe(lightState.tokenThumbColor);
+      expect(lightState.trackColor).toBe(lightState.tokenTrackColor);
 
-      // Verify Dark theme updates scrollbar colors cleanly while keeping 14px thickness
+      // Verify Dark theme updates real ::-webkit-scrollbar-thumb & track computed styles while keeping 14px thickness
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
       const darkState = await getGridState(page);
       expect(darkState.scrollbarThickness).toBe(lightState.scrollbarThickness);
+      expect(darkState.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(darkState.thumbColor).toBe(darkState.tokenThumbColor);
+      expect(darkState.trackColor).toBe(darkState.tokenTrackColor);
       expect(darkState.thumbColor).not.toBe(lightState.thumbColor);
       expect(darkState.trackColor).not.toBe(lightState.trackColor);
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
@@ -306,6 +317,182 @@ test.describe('Issue #173 — Wider horizontal scrollbar & mouse-wheel horizonta
       await page.mouse.wheel(0, -120);
       await waitForScrollSettle(page, 0);
 
+      assertNoClaudeRequests(claudeRequests);
+    } finally {
+      await extension.close();
+    }
+  });
+
+  test('P1 & P2-1: decaying trackpad inertia streams (gentle/medium/flick) step strictly 1 panel on 1x5 & 1x10, fast discrete clicks step 1-for-1, and mid-swipe vertical jitter does not jump', async () => {
+    const extension = await launchExtension({
+      viewport: { width: 1440, height: 900 },
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+      args: ['--mute-audio'],
+    });
+    const claudeRequests = [];
+    const runtimeErrors = [];
+
+    function buildDecayingStream(peak, durationMs, intervalMs = 16) {
+      const count = Math.max(2, Math.floor(durationMs / intervalMs) + 1);
+      return Array.from({ length: count }, (_, i) => {
+        const progress = i / (count - 1);
+        return Math.max(1, Math.round(peak * Math.pow(1 - progress, 1.6)));
+      });
+    }
+
+    async function replayWheelStream(cdp, x, y, packets, intervalMs = 16) {
+      for (const { deltaX, deltaY } of packets) {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseWheel',
+          x,
+          y,
+          deltaX,
+          deltaY,
+        });
+        await new Promise((r) => setTimeout(r, intervalMs));
+      }
+    }
+
+    try {
+      await setupSafeProviderRoutes(extension, claudeRequests);
+      await extension.serviceWorker.evaluate(async (key) => {
+        await chrome.storage.sync.set({
+          theme: 'light',
+          [key]: { '1x5': 2, '1x10': 2 },
+        });
+      }, PANEL_PER_PAGE_STORAGE_KEY);
+
+      // 1) Replay all 3 decaying inertia profiles on 1x5 (2 per page) over .panel-header & bottom scrollbar
+      const page1x5 = await openMultiPanel(extension, {
+        providers: SAFE_PROVIDERS,
+        layout: '1x5',
+        enabledProviders: SAFE_PROVIDERS,
+      });
+      page1x5.on('pageerror', (err) => runtimeErrors.push(err.message));
+
+      const cdp5 = await page1x5.context().newCDPSession(page1x5);
+      const state5 = await getGridState(page1x5);
+      const sbX = Math.round(state5.gridRect.left + 360);
+      const sbY = Math.round(state5.gridRect.bottom - state5.scrollbarThickness / 2);
+      const hdrX = Math.round(state5.headerRect.left + state5.headerRect.width / 2);
+      const hdrY = Math.round(state5.headerRect.top + state5.headerRect.height / 2);
+
+      const profiles = [
+        { name: 'gentle', peak: 15, durationMs: 350, pt: [hdrX, hdrY] },
+        { name: 'medium', peak: 40, durationMs: 700, pt: [sbX, sbY] },
+        { name: 'flick', peak: 60, durationMs: 1100, pt: [hdrX, hdrY] },
+      ];
+
+      for (const profile of profiles) {
+        await page1x5.evaluate(() => {
+          const g = document.getElementById('panel-grid');
+          g.scrollTo({ left: 0, behavior: 'auto' });
+        });
+        await page1x5.waitForTimeout(250);
+        const packets = buildDecayingStream(profile.peak, profile.durationMs, 16)
+          .map((deltaY) => ({ deltaX: 0, deltaY }));
+        await replayWheelStream(cdp5, profile.pt[0], profile.pt[1], packets, 16);
+        await waitForScrollSettle(page1x5, 718);
+      }
+
+      // Fast discrete mouse-wheel clicks (120px separated by 180ms quiet gaps) step 1-for-1 across 3 panels
+      await page1x5.evaluate(() => {
+        document.getElementById('panel-grid').scrollTo({ left: 0, behavior: 'auto' });
+      });
+      await page1x5.waitForTimeout(250);
+      await page1x5.mouse.move(sbX, sbY);
+      for (let i = 0; i < 3; i += 1) {
+        await page1x5.mouse.wheel(0, 120);
+        await page1x5.waitForTimeout(180);
+      }
+      await waitForScrollSettle(page1x5, state5.maxScrollLeft);
+
+      // P2-1: 20-event horizontal swipe with { deltaX: 0, deltaY: 1 } injected mid-swipe causes 0 programmatic jumps
+      await page1x5.evaluate(() => {
+        const g = document.getElementById('panel-grid');
+        g.scrollTo({ left: 0, behavior: 'auto' });
+        window.__scrollToCalls = 0;
+        const orig = g.scrollTo.bind(g);
+        g.scrollTo = (...args) => {
+          window.__scrollToCalls += 1;
+          return orig(...args);
+        };
+      });
+      await page1x5.waitForTimeout(250);
+      const swipePackets = Array.from({ length: 20 }, (_, i) => (
+        i === 9 || i === 14 ? { deltaX: 0, deltaY: 1 } : { deltaX: 20, deltaY: 0 }
+      ));
+      await replayWheelStream(cdp5, hdrX, hdrY, swipePackets, 16);
+      await page1x5.waitForTimeout(250);
+      expect(await page1x5.evaluate(() => window.__scrollToCalls)).toBe(0);
+      await cdp5.detach();
+      await page1x5.close();
+
+      // 2) Replay the heaviest 'flick' profile (peak 60 / 1100ms) on 1x10 (2 per page) -> strictly 1 panel step!
+      const tenProviders = [...SAFE_PROVIDERS, ...SAFE_PROVIDERS];
+      const page1x10 = await openMultiPanel(extension, {
+        providers: tenProviders,
+        layout: '1x10',
+        enabledProviders: SAFE_PROVIDERS,
+      });
+      page1x10.on('pageerror', (err) => runtimeErrors.push(err.message));
+
+      const cdp10 = await page1x10.context().newCDPSession(page1x10);
+      const state10 = await getGridState(page1x10);
+      const flickPackets = buildDecayingStream(60, 1100, 16).map((deltaY) => ({ deltaX: 0, deltaY }));
+      await replayWheelStream(
+        cdp10,
+        Math.round(state10.headerRect.left + state10.headerRect.width / 2),
+        Math.round(state10.headerRect.top + state10.headerRect.height / 2),
+        flickPackets,
+        16
+      );
+      await waitForScrollSettle(page1x10, 718);
+      await cdp10.detach();
+
+      expect(runtimeErrors).toEqual([]);
+      assertNoClaudeRequests(claudeRequests);
+    } finally {
+      await extension.close();
+    }
+  });
+
+  test('P2-2: wide 2560px 1-per-page panels accept a second notch at 600ms mid-flight without swallowing it', async () => {
+    const extension = await launchExtension({
+      viewport: { width: 2560, height: 900 },
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+      args: ['--mute-audio'],
+    });
+    const claudeRequests = [];
+
+    try {
+      await setupSafeProviderRoutes(extension, claudeRequests);
+      await extension.serviceWorker.evaluate(async (key) => {
+        await chrome.storage.sync.set({
+          theme: 'light',
+          [key]: { '1x5': 1 },
+        });
+      }, PANEL_PER_PAGE_STORAGE_KEY);
+
+      const page = await openMultiPanel(extension, {
+        providers: SAFE_PROVIDERS,
+        layout: '1x5',
+        enabledProviders: SAFE_PROVIDERS,
+      });
+
+      const state = await getGridState(page);
+      expect(state.clientWidth).toBe(2560);
+      const sbX = 400;
+      const sbY = Math.round(state.gridRect.bottom - state.scrollbarThickness / 2);
+
+      // Fire notch 1 (0 -> 2556) and notch 2 after 600ms while smooth scroll may still be in flight
+      await page.mouse.move(sbX, sbY);
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(600);
+      await page.mouse.wheel(0, 120);
+
+      // Must reach panel 2 (~5112), NOT get swallowed at panel 1 (~2556)!
+      await waitForScrollSettle(page, 5112, 16);
       assertNoClaudeRequests(claudeRequests);
     } finally {
       await extension.close();

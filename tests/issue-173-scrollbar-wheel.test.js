@@ -271,12 +271,38 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
   });
 
   describe('createPanelGridWheelHandler', () => {
-    it('advances and retreats 1 panel per vertical wheel notch, coalesces bursts, and anchors mid-flight steps', () => {
+    function buildDecayingStream(peak, durationMs, intervalMs = 16) {
+      const count = Math.max(2, Math.floor(durationMs / intervalMs) + 1);
+      const deltas = [];
+      for (let i = 0; i < count; i += 1) {
+        const progress = i / (count - 1);
+        const value = Math.max(1, Math.round(peak * Math.pow(1 - progress, 1.6)));
+        deltas.push(value);
+      }
+      return deltas;
+    }
+
+    function createLayoutGrid(panelCount, panelWidth = 714, clientWidth = 1440) {
+      const gap = 4;
+      const padding = 4;
+      const itemLefts = Array.from({ length: panelCount }, (_, i) => padding + i * (panelWidth + gap));
+      const scrollWidth = padding * 2 + panelCount * panelWidth + (panelCount - 1) * gap;
+      return createMockPanelGrid({
+        clientWidth,
+        scrollWidth,
+        paddingLeft: padding,
+        scrollPaddingLeft: padding,
+        itemLefts,
+        itemWidth: panelWidth,
+      });
+    }
+
+    it('advances and retreats 1 panel per discrete wheel notch, coalesces bursts, and anchors mid-flight steps', () => {
       let fakeNow = 1000;
       const { grid, items, setScrollLeft } = createMockPanelGrid();
       const handler = createPanelGridWheelHandler(grid, {
-        cooldownMs: 140,
-        animationWindowMs: 500,
+        quietGapMs: 120,
+        pendingTargetTimeoutMs: 1500,
         now: () => fakeNow,
         isOverlayOpen: () => false,
       });
@@ -297,8 +323,8 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
       expect(evBurst.preventDefault).toHaveBeenCalledTimes(1);
       expect(grid.scrollTo).toHaveBeenCalledTimes(1);
 
-      // Deliberate second notch after cooldown while animation is mid-way at 350px
-      fakeNow += 120; // total +160ms (> 140ms)
+      // Deliberate second notch after quiet gap (>= 120ms since last event) while animation is mid-way at 350px
+      fakeNow += 140;
       setScrollLeft(350);
       const ev2 = makeWheelEvent(items[0].querySelector('.panel-header'), { deltaY: 3, deltaMode: 1 });
       expect(handler(ev2)).toBe(true);
@@ -315,6 +341,7 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
       // At left boundary (scrollLeft=0), wheel up does not throw or call scrollTo
       fakeNow += 600;
       setScrollLeft(0);
+      grid.dispatchEvent(new Event('scrollend'));
       grid.scrollTo.mockClear();
       const evAtStart = makeWheelEvent(grid, { deltaY: -120 });
       expect(handler(evAtStart)).toBe(true);
@@ -328,6 +355,167 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
       expect(handler(evAtEnd)).toBe(true);
       expect(evAtEnd.preventDefault).toHaveBeenCalledTimes(1);
       expect(grid.scrollTo).not.toHaveBeenCalled();
+
+      handler.dispose();
+    });
+
+    it('P1: moves strictly 1 panel across decaying trackpad inertia streams (gentle/medium/flick) on both 1x5 and 1x10', () => {
+      const profiles = [
+        { name: 'gentle', peak: 15, durationMs: 350 },
+        { name: 'medium', peak: 40, durationMs: 700 },
+        { name: 'flick', peak: 60, durationMs: 1100 },
+      ];
+
+      for (const panelCount of [5, 10]) {
+        for (const profile of profiles) {
+          document.body.innerHTML = '';
+          let fakeNow = 1000;
+          const { grid, items } = createLayoutGrid(panelCount);
+          const header = items[0].querySelector('.panel-header');
+          const handler = createPanelGridWheelHandler(grid, {
+            now: () => fakeNow,
+            isOverlayOpen: () => false,
+          });
+
+          const deltas = buildDecayingStream(profile.peak, profile.durationMs, 16);
+          for (const deltaY of deltas) {
+            const ev = makeWheelEvent(header, { deltaY });
+            expect(handler(ev)).toBe(true);
+            expect(ev.preventDefault).toHaveBeenCalledTimes(1);
+            fakeNow += 16;
+          }
+
+          expect(grid.scrollTo, `${profile.name} on 1x${panelCount}`).toHaveBeenCalledTimes(1);
+          expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 718, behavior: 'smooth' });
+          handler.dispose();
+        }
+      }
+    });
+
+    it('P1: steps 1-for-1 on fast discrete mouse clicks (120px every 180ms) and re-arms on a clear fresh impulse after decay', () => {
+      let fakeNow = 2000;
+      const { grid } = createLayoutGrid(5);
+      const handler = createPanelGridWheelHandler(grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+
+      // Fast discrete mouse clicks: 120px separated by 180ms quiet gaps
+      for (const expectedTarget of [718, 1436, 2154]) {
+        const ev = makeWheelEvent(grid, { deltaY: 120 });
+        expect(handler(ev)).toBe(true);
+        expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: expectedTarget, behavior: 'smooth' });
+        fakeNow += 180;
+      }
+      expect(grid.scrollTo).toHaveBeenCalledTimes(3);
+      handler.dispose();
+
+      // Fresh deliberate impulse after inertia tail has decayed
+      document.body.innerHTML = '';
+      fakeNow = 5000;
+      const layout10 = createLayoutGrid(10);
+      const handler2 = createPanelGridWheelHandler(layout10.grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+      const firstTail = [40, 34, 28, 22, 16, 11, 7, 4, 3, 2, 2, 1];
+      for (const deltaY of firstTail) {
+        handler2(makeWheelEvent(layout10.grid, { deltaY }));
+        fakeNow += 16;
+      }
+      expect(layout10.grid.scrollTo).toHaveBeenCalledTimes(1);
+      expect(layout10.grid.scrollTo).toHaveBeenLastCalledWith({ left: 718, behavior: 'smooth' });
+
+      // Clear new flick while tail is at 1px (> 120ms since step) -> re-arms and advances 1 more panel!
+      const secondTail = [32, 26, 18, 10, 4, 2, 1];
+      for (const deltaY of secondTail) {
+        handler2(makeWheelEvent(layout10.grid, { deltaY }));
+        fakeNow += 16;
+      }
+      expect(layout10.grid.scrollTo).toHaveBeenCalledTimes(2);
+      expect(layout10.grid.scrollTo).toHaveBeenLastCalledWith({ left: 1436, behavior: 'smooth' });
+      handler2.dispose();
+    });
+
+    it('P2-1: ignores vertical-only jitter packets injected inside a 20-event horizontal trackpad swipe', () => {
+      let fakeNow = 3000;
+      const { grid, items } = createLayoutGrid(5);
+      const header = items[0].querySelector('.panel-header');
+      const handler = createPanelGridWheelHandler(grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+
+      for (let i = 0; i < 20; i += 1) {
+        const isVerticalJitter = i === 9 || i === 14;
+        const ev = isVerticalJitter
+          ? makeWheelEvent(header, { deltaX: 0, deltaY: 1 })
+          : makeWheelEvent(header, { deltaX: 24, deltaY: 0 });
+        expect(handler(ev)).toBe(false);
+        expect(ev.preventDefault).not.toHaveBeenCalled();
+        fakeNow += 16;
+      }
+      expect(grid.scrollTo).not.toHaveBeenCalled();
+
+      // Once horizontal cooldown (>= 220ms) elapses, deliberate vertical wheel works again
+      fakeNow += 240;
+      const afterSwipe = makeWheelEvent(header, { deltaX: 0, deltaY: 120 });
+      expect(handler(afterSwipe)).toBe(true);
+      expect(grid.scrollTo).toHaveBeenCalledTimes(1);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 718, behavior: 'smooth' });
+      handler.dispose();
+    });
+
+    it('P2-2: holds pending target across slow 2560px smooth scrolls past 500ms and clears on scrollend, pointerdown, or layout change', () => {
+      let fakeNow = 4000;
+      const { grid, setScrollLeft } = createMockPanelGrid({
+        clientWidth: 2560,
+        scrollWidth: 10232,
+        paddingLeft: 4,
+        scrollPaddingLeft: 4,
+        itemLefts: [4, 2560, 5116, 7672],
+        itemWidth: 2552,
+      });
+      grid.scrollTo.mockImplementation(() => {});
+
+      const handler = createPanelGridWheelHandler(grid, {
+        now: () => fakeNow,
+        isOverlayOpen: () => false,
+      });
+
+      // Notch 1 at t=0: targets 2556
+      expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 2556, behavior: 'smooth' });
+
+      // Notch 2 at t=600ms (> old 500ms window!) while smooth scroll is mid-flight at 1700px -> advances to 5112!
+      fakeNow += 600;
+      setScrollLeft(1700);
+      expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
+      expect(grid.scrollTo).toHaveBeenCalledTimes(2);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 5112, behavior: 'smooth' });
+
+      // scrollend immediately clears pending target so next notch anchors from live scrollLeft
+      grid.dispatchEvent(new Event('scrollend'));
+      fakeNow += 200;
+      setScrollLeft(2556);
+      expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 5112, behavior: 'smooth' });
+
+      // pointerdown clears pending target immediately so manual drag never conflicts
+      grid.dispatchEvent(new Event('pointerdown'));
+      fakeNow += 200;
+      setScrollLeft(0);
+      expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 2556, behavior: 'smooth' });
+
+      // Layout change clears pending target immediately
+      grid.className = 'layout-1x4';
+      fakeNow += 200;
+      setScrollLeft(0);
+      expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
+      expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: 2556, behavior: 'smooth' });
+
+      handler.dispose();
     });
 
     it('strictly ignores zoom modifiers, horizontal deltaX, maximized state, drag/resize states, overlays, and non-overflowing grids', () => {
@@ -382,6 +570,7 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
       Object.defineProperty(grid, 'scrollWidth', { configurable: true, get: () => 1440 });
       expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(false);
       expect(grid.scrollTo).not.toHaveBeenCalled();
+      handler.dispose();
     });
 
     it('uses behavior: auto when prefers-reduced-motion: reduce is active', () => {
@@ -394,6 +583,7 @@ describe('Issue #173 — Mouse-wheel horizontal navigation helpers', () => {
 
       expect(handler(makeWheelEvent(grid, { deltaY: 120 }))).toBe(true);
       expect(grid.scrollTo).toHaveBeenCalledWith({ left: 718, behavior: 'auto' });
+      handler.dispose();
     });
   });
 });
