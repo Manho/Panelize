@@ -147,6 +147,7 @@ test.describe('Custom AI onboarding flow from Multi-Panel menus to Settings', ()
         'LM Studio',
         'OpenRouter',
         'DeepSeek API',
+        'AI API (aiapi.network)',
       ]);
       await chipButtons.first().click();
       await expect(nameInput).toHaveValue('Magpie');

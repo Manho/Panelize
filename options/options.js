@@ -244,6 +244,12 @@ export const CUSTOM_PROVIDER_MODE_CONFIG = Object.freeze({
         label: 'DeepSeek API',
         name: 'DeepSeek API',
         url: 'https://api.deepseek.com/v1'
+      }),
+      Object.freeze({
+        id: 'aiapi-network',
+        label: 'AI API (aiapi.network)',
+        name: 'AI API (aiapi.network)',
+        url: 'https://api.aiapi.network/v1'
       })
     ]),
     examplesZhCn: Object.freeze([
@@ -277,6 +283,12 @@ export const CUSTOM_PROVIDER_MODE_CONFIG = Object.freeze({
         label: 'OpenRouter',
         name: 'OpenRouter',
         url: 'https://openrouter.ai/api/v1'
+      }),
+      Object.freeze({
+        id: 'aiapi-network',
+        label: 'AI API (aiapi.network)',
+        name: 'AI API (aiapi.network)',
+        url: 'https://api.aiapi.network/v1'
       })
     ])
   })
