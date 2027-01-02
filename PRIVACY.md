@@ -1,6 +1,6 @@
 # Privacy Policy for Panelize
 
-**Last Updated: December 8, 2026**
+**Last Updated: January 2, 2027**
 
 ## Overview
 
@@ -176,7 +176,7 @@ Panelize requests the following Chrome extension permissions:
 
 **None of these permissions are used to collect, transmit, or share your data with external parties.**
 
-Panelize also exposes a small set of bundled, non-user resources (such as default prompt libraries and UI assets) as web-accessible so content scripts can load them. These resources contain no personal data.
+Panelize does not expose any extension pages or bundled resources as web-accessible to websites (`web_accessible_resources` is not declared), and its Multi-Panel workspace refuses to initialize if framed. Opening Panelize also emits no static `preconnect` or `dns-prefetch` hints to disabled or unopened AI provider domains.
 
 ---
 
