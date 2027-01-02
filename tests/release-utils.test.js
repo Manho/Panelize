@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  REQUIRED_EXTENSION_ASSET_PATHS,
   assertPackageEntries,
   assertTargetVersionIsNewer,
   assertVersionStateConsistency,
@@ -9,7 +10,8 @@ import {
   normalizeZipEntries,
   parseChangelogEntries,
   prependChangelogSection,
-  readManifestReferencedPaths
+  readManifestReferencedPaths,
+  readRequiredPackagePaths
 } from '../scripts/release-utils.js';
 
 describe('release utils', () => {
@@ -103,16 +105,53 @@ describe('release utils', () => {
       .toThrow(/missing manifest-referenced files/);
   });
 
+  it('always requires multi-panel and core extension assets even without web_accessible_resources', () => {
+    const manifest = {
+      background: { service_worker: 'background/service-worker.js' },
+      options_page: 'options/options.html',
+      content_scripts: [{ js: ['content-scripts/a.js'] }]
+    };
+
+    const required = readRequiredPackagePaths(manifest);
+    expect(required).toEqual(expect.arrayContaining([
+      'background/service-worker.js',
+      'content-scripts/a.js',
+      'options/options.html',
+      'multi-panel/multi-panel.html',
+      'multi-panel/multi-panel.js',
+      'multi-panel/multi-panel.css',
+      'data/version-info.json',
+      '_locales/en/messages.json'
+    ]));
+
+    const missingMultiPanel = [
+      'manifest.json',
+      'background/service-worker.js',
+      'content-scripts/a.js',
+      ...REQUIRED_EXTENSION_ASSET_PATHS.filter(p => p !== 'multi-panel/multi-panel.html')
+    ];
+    expect(() => assertPackageEntries(missingMultiPanel, manifest))
+      .toThrow(/missing required extension assets.*multi-panel\/multi-panel\.html/);
+
+    const completeEntries = [
+      'manifest.json',
+      'background/service-worker.js',
+      'content-scripts/a.js',
+      ...REQUIRED_EXTENSION_ASSET_PATHS
+    ];
+    expect(() => assertPackageEntries(completeEntries, manifest)).not.toThrow();
+  });
+
   it('fails smoke checks on excluded packaged paths', () => {
     const manifest = {
       background: { service_worker: 'background/service-worker.js' },
-      content_scripts: [],
-      web_accessible_resources: []
+      content_scripts: []
     };
 
     expect(() => assertPackageEntries([
       'manifest.json',
       'background/service-worker.js',
+      ...REQUIRED_EXTENSION_ASSET_PATHS,
       'tests/focus.e2e.test.js'
     ], manifest)).toThrow(/contains excluded paths/);
   });
