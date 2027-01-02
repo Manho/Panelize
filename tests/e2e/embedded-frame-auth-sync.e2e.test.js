@@ -106,6 +106,15 @@ async function startAuthTlsFixtureServer() {
         return;
       }
 
+      if (url.pathname === '/frame-providers') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><body>
+          <iframe id="frame-chatglm" src="https://${CHATGLM_HOST}/"></iframe>
+          <iframe id="frame-mimo" src="https://${MIMO_HOST}/"></iframe>
+        </body></html>`);
+        return;
+      }
+
       const frameSrc = url.searchParams.get('frame') || '';
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html><body>
@@ -464,8 +473,9 @@ test.describe('Zhipu (chatglm.cn) and custom HTTPS web provider (Xiaomi MiMo) lo
         fullPage: true,
       });
 
-      // 3A. Third-party page framing multi-panel.html: scoped DNR rules must NOT strip XFO,
-      //     so Chromium explicitly blocks BOTH Zhipu and MiMo subframes with zero API calls.
+      // 3A. Third-party page cannot embed multi-panel.html at all (not web-accessible + top-frame guard),
+      //     AND direct third-party framing of Zhipu and MiMo stays blocked by XFO (scoped DNR rules
+      //     must NOT strip XFO outside Panelize), with zero API calls.
       const beforeAttacker = {
         chatglmPageRequests: server.observed.chatglmPageRequests,
         mimoPageRequests: server.observed.mimoPageRequests,
@@ -473,24 +483,40 @@ test.describe('Zhipu (chatglm.cn) and custom HTTPS web provider (Xiaomi MiMo) lo
         mimoUserGetCount: server.observed.mimoUserGetCalls.length,
         mimoHistoryListCount: server.observed.mimoHistoryListCalls.length,
       };
-      const blockedFrameFailures = [];
+      const multiPanelUrl = extension.extensionUrl('multi-panel/multi-panel.html');
       const framedMultiPanel = await extension.context.newPage();
-      framedMultiPanel.on('requestfailed', (request) => {
+
+      await framedMultiPanel.goto(
+        `https://${ATTACKER_HOST}/?frame=${encodeURIComponent(multiPanelUrl)}`
+      );
+      await expect
+        .poll(async () => {
+          const handle = await framedMultiPanel.locator('#embedded').elementHandle();
+          const frame = await handle?.contentFrame();
+          return frame?.url() || '';
+        })
+        .toMatch(/^chrome-error:/);
+      await expect(
+        framedMultiPanel.frameLocator('#embedded').locator('#panel-grid iframe')
+      ).toHaveCount(0);
+      expect(server.observed.chatglmPageRequests).toBe(beforeAttacker.chatglmPageRequests);
+      expect(server.observed.mimoPageRequests).toBe(beforeAttacker.mimoPageRequests);
+      expect(server.observed.chatglmUserInfoAuths.length).toBe(beforeAttacker.chatglmUserInfoCount);
+      expect(server.observed.mimoUserGetCalls.length).toBe(beforeAttacker.mimoUserGetCount);
+      expect(server.observed.mimoHistoryListCalls.length).toBe(beforeAttacker.mimoHistoryListCount);
+      await framedMultiPanel.close();
+
+      // Direct third-party framing of provider pages must also remain blocked by XFO.
+      const blockedFrameFailures = [];
+      const directFramedProviders = await extension.context.newPage();
+      directFramedProviders.on('requestfailed', (request) => {
         blockedFrameFailures.push({
           url: request.url(),
           errorText: request.failure()?.errorText || '',
         });
       });
 
-      await framedMultiPanel.goto(
-        `https://${ATTACKER_HOST}/?frame=${encodeURIComponent(
-          extension.extensionUrl('multi-panel/multi-panel.html')
-        )}`
-      );
-      const nestedPanels = framedMultiPanel
-        .frameLocator('#embedded')
-        .locator('#panel-grid iframe');
-      await expect(nestedPanels).toHaveCount(2);
+      await directFramedProviders.goto(`https://${ATTACKER_HOST}/frame-providers`);
 
       // Verify the fixture actually requested both provider documents and Chromium explicitly
       // blocked both responses (ERR_BLOCKED_BY_RESPONSE -> chrome-error://chromewebdata/).
@@ -519,7 +545,7 @@ test.describe('Zhipu (chatglm.cn) and custom HTTPS web provider (Xiaomi MiMo) lo
       expect(server.observed.chatglmUserInfoAuths.length).toBe(beforeAttacker.chatglmUserInfoCount);
       expect(server.observed.mimoUserGetCalls.length).toBe(beforeAttacker.mimoUserGetCount);
       expect(server.observed.mimoHistoryListCalls.length).toBe(beforeAttacker.mimoHistoryListCount);
-      await framedMultiPanel.close();
+      await directFramedProviders.close();
 
       // 3B. Even when a third-party origin frames a frameable endpoint (without XFO) on BOTH
       //     chatglm.cn and aistudio.xiaomimimo.com, mirrored CHIPS cookies must NEVER leak

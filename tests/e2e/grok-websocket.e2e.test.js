@@ -307,25 +307,27 @@ for (const legacy of [false, true]) {
       await expect(thirdParty.frameLocator('#embedded').locator('#ws-state'))
         .toHaveText('Unable to start conversation');
 
-      // A third-party page frames the web-accessible Multi-Panel page, which in
-      // turn frames Grok.
+      // A third-party page attempting to frame Multi-Panel is blocked outright
+      // because multi-panel.html is not web-accessible (and refuses framed boot).
+      const multiPanelUrl = extension.extensionUrl('multi-panel/multi-panel.html');
       const framedMultiPanel = await extension.context.newPage();
-      await framedMultiPanel.goto(fixture.thirdPartyUrl(
-        extension.extensionUrl('multi-panel/multi-panel.html')
-      ));
+      await framedMultiPanel.goto(fixture.thirdPartyUrl(multiPanelUrl));
+      await expect
+        .poll(async () => {
+          const handle = await framedMultiPanel.locator('#embedded').elementHandle();
+          const frame = await handle?.contentFrame();
+          return frame?.url() || '';
+        })
+        .toMatch(/^chrome-error:/);
       await expect(framedMultiPanel.frameLocator('#embedded').locator('#panel-grid iframe'))
-        .toHaveCount(1);
-      await expect(framedMultiPanel.frameLocator('#embedded').frameLocator('#panel-grid iframe')
-        .locator('#ws-state')).toHaveText('Unable to start conversation');
+        .toHaveCount(0);
 
       expect(await fixture.getRuleTabIds()).toEqual([multiPanelTabId]);
       expect(server.wsHandshakes.filter(({ tag }) => tag === 'third-party'))
         .toEqual([{ tag: 'third-party', authenticated: false, ssoValue: null, ssoCount: 0, ssoRwCount: 0 }]);
-      // Panel frames load https://grok.com/ without a tag: first the real
-      // Multi-Panel tab, then the one framed by the third-party page.
+      // Only the real top-level Multi-Panel tab loaded https://grok.com/.
       expect(server.wsHandshakes.filter(({ tag }) => tag === 'default')).toEqual([
         { tag: 'default', authenticated: true, ssoValue: 'fixture-session-1', ssoCount: 1, ssoRwCount: 1 },
-        { tag: 'default', authenticated: false, ssoValue: null, ssoCount: 0, ssoRwCount: 0 },
       ]);
     } finally {
       await fixture.close();

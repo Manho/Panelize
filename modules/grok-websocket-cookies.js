@@ -163,8 +163,8 @@ export function isMultiPanelPageUrl(url) {
 
 /**
  * Only a Multi-Panel page that is the top-level document of its tab may ask
- * for cookie forwarding. multi-panel.html is web-accessible, so third-party
- * pages can frame it; those frames have a non-zero frameId.
+ * for cookie forwarding. Even though multi-panel.html is not web-accessible,
+ * enforcing frameId === 0 provides defense in depth against framed contexts.
  */
 export function isMultiPanelTopFrameSender(sender) {
   return Boolean(

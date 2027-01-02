@@ -430,8 +430,42 @@ function handleHostThemeChanged() {
   customApiHostBridge?.broadcastTheme(getResolvedHostTheme());
 }
 
+export function isEmbeddedInFrame(win = typeof window === 'undefined' ? undefined : window) {
+  if (!win) {
+    return false;
+  }
+  try {
+    return win.top !== win;
+  } catch {
+    return true;
+  }
+}
+
+function blockFramedWorkspace() {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  document.documentElement?.setAttribute('data-panelize-framed-blocked', 'true');
+  const clearApp = () => {
+    const app = document.getElementById('app');
+    if (app) {
+      app.remove();
+    } else if (document.body) {
+      document.body.replaceChildren();
+    }
+  };
+  clearApp();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', clearApp, { once: true });
+  }
+}
+
 // ===== Initialization =====
 async function init() {
+  if (isEmbeddedInFrame()) {
+    blockFramedWorkspace();
+    return;
+  }
   document.addEventListener('panelize:themechange', handleHostThemeChanged);
   await loadCustomProviders();
   await applyTheme();
@@ -7921,5 +7955,9 @@ async function deletePromptFromEditor() {
   }
 }
 
-// Initialize on load
-init();
+// Initialize on load (refuse to boot if embedded in an iframe)
+if (isEmbeddedInFrame()) {
+  blockFramedWorkspace();
+} else {
+  init();
+}

@@ -13,7 +13,7 @@ import {
 } from './release-utils.js';
 import {
   createFirefoxManifest,
-  readFirefoxManifestReferencedPaths
+  readFirefoxRequiredPackagePaths
 } from './firefox-utils.js';
 
 export const DEFAULT_FIREFOX_OUT_DIR = 'dist/firefox';
@@ -150,11 +150,11 @@ export async function packageFirefoxZip({ unpackedDir, zipPath, manifest }) {
   );
   const entrySet = new Set(zipEntries);
 
-  const requiredPaths = ['manifest.json', ...readFirefoxManifestReferencedPaths(manifest)];
+  const requiredPaths = ['manifest.json', ...readFirefoxRequiredPackagePaths(manifest)];
   const missingPaths = requiredPaths.filter((relPath) => !entrySet.has(relPath));
   if (missingPaths.length > 0) {
     throw new Error(
-      `Packaged Firefox zip is missing manifest-referenced files: ${missingPaths.join(', ')}`
+      `Packaged Firefox zip is missing required files: ${missingPaths.join(', ')}`
     );
   }
 
@@ -226,16 +226,16 @@ export async function buildFirefoxExtension({
     `${JSON.stringify(firefoxManifest, null, 2)}\n`
   );
 
-  const referencedPaths = readFirefoxManifestReferencedPaths(firefoxManifest);
+  const requiredPaths = readFirefoxRequiredPackagePaths(firefoxManifest);
   const missingPaths = [];
-  for (const relPath of referencedPaths) {
+  for (const relPath of requiredPaths) {
     if (!(await pathExists(path.join(absOutDir, relPath)))) {
       missingPaths.push(relPath);
     }
   }
   if (missingPaths.length > 0) {
     throw new Error(
-      `Firefox build is missing manifest-referenced files: ${missingPaths.join(', ')}`
+      `Firefox build is missing required files: ${missingPaths.join(', ')}`
     );
   }
 

@@ -36,6 +36,46 @@ export const PACKAGE_INCLUDE_PATHS = [
   'manifest.json'
 ];
 
+export const REQUIRED_EXTENSION_ASSET_PATHS = [
+  '_locales/de/messages.json',
+  '_locales/en/messages.json',
+  '_locales/es/messages.json',
+  '_locales/fr/messages.json',
+  '_locales/it/messages.json',
+  '_locales/ja/messages.json',
+  '_locales/ko/messages.json',
+  '_locales/ru/messages.json',
+  '_locales/zh_CN/messages.json',
+  '_locales/zh_TW/messages.json',
+  'api-panel/api-panel.css',
+  'api-panel/api-panel.html',
+  'api-panel/api-panel.js',
+  'content-scripts/page-content-extractor.js',
+  'data/prompt-libraries/custom-prompt-template.json',
+  'data/prompt-libraries/default-prompts-zh_CN.json',
+  'data/prompt-libraries/default-prompts.json',
+  'data/prompt-libraries/guide.de.html',
+  'data/prompt-libraries/guide.en.html',
+  'data/prompt-libraries/guide.es.html',
+  'data/prompt-libraries/guide.fr.html',
+  'data/prompt-libraries/guide.it.html',
+  'data/prompt-libraries/guide.ja.html',
+  'data/prompt-libraries/guide.ko.html',
+  'data/prompt-libraries/guide.ru.html',
+  'data/prompt-libraries/guide.zh_CN.html',
+  'data/prompt-libraries/guide.zh_TW.html',
+  'data/version-info.json',
+  'libs/Readability.js',
+  'libs/material-symbols/material-symbols-outlined.css',
+  'libs/material-symbols/material-symbols-outlined.woff2',
+  'multi-panel/multi-panel.css',
+  'multi-panel/multi-panel.html',
+  'multi-panel/multi-panel.js',
+  'options/options.css',
+  'options/options.html',
+  'options/options.js'
+];
+
 export const PACKAGE_EXCLUDED_PREFIXES = [
   'tests/',
   'dist/',
@@ -244,9 +284,30 @@ export function readManifestReferencedPaths(manifest) {
     requiredPaths.add(manifest.options_ui.page);
   }
 
+  for (const iconPath of Object.values(manifest.icons ?? {})) {
+    if (typeof iconPath === 'string' && iconPath.length > 0) {
+      requiredPaths.add(iconPath);
+    }
+  }
+
+  for (const iconPath of Object.values(manifest.action?.default_icon ?? {})) {
+    if (typeof iconPath === 'string' && iconPath.length > 0) {
+      requiredPaths.add(iconPath);
+    }
+  }
+
+  for (const ruleResource of manifest.declarative_net_request?.rule_resources ?? []) {
+    if (typeof ruleResource?.path === 'string' && ruleResource.path.length > 0) {
+      requiredPaths.add(ruleResource.path);
+    }
+  }
+
   for (const contentScript of manifest.content_scripts ?? []) {
     for (const scriptPath of contentScript.js ?? []) {
       requiredPaths.add(scriptPath);
+    }
+    for (const cssPath of contentScript.css ?? []) {
+      requiredPaths.add(cssPath);
     }
   }
 
@@ -256,6 +317,14 @@ export function readManifestReferencedPaths(manifest) {
     }
   }
 
+  return Array.from(requiredPaths).sort();
+}
+
+export function readRequiredPackagePaths(manifest) {
+  const requiredPaths = new Set([
+    ...readManifestReferencedPaths(manifest),
+    ...REQUIRED_EXTENSION_ASSET_PATHS
+  ]);
   return Array.from(requiredPaths).sort();
 }
 
@@ -269,9 +338,22 @@ export function normalizeZipEntries(rawEntries) {
 
 export function assertPackageEntries(entries, manifest) {
   const entrySet = new Set(entries);
-  const missingPaths = readManifestReferencedPaths(manifest).filter(resourcePath => !entrySet.has(resourcePath));
-  if (missingPaths.length > 0) {
-    throw new Error(`Packaged zip is missing manifest-referenced files: ${missingPaths.join(', ')}`);
+  const missingManifestPaths = readManifestReferencedPaths(manifest).filter(
+    resourcePath => !entrySet.has(resourcePath)
+  );
+  if (missingManifestPaths.length > 0) {
+    throw new Error(
+      `Packaged zip is missing manifest-referenced files: ${missingManifestPaths.join(', ')}`
+    );
+  }
+
+  const missingAssetPaths = REQUIRED_EXTENSION_ASSET_PATHS.filter(
+    assetPath => !entrySet.has(assetPath)
+  );
+  if (missingAssetPaths.length > 0) {
+    throw new Error(
+      `Packaged zip is missing required extension assets: ${missingAssetPaths.join(', ')}`
+    );
   }
 
   const forbiddenEntries = entries.filter(entry =>

@@ -8,9 +8,10 @@ import {
   FIREFOX_GECKO_ID,
   FIREFOX_MIN_VERSION,
   createFirefoxManifest,
-  readFirefoxManifestReferencedPaths
+  readFirefoxManifestReferencedPaths,
+  readFirefoxRequiredPackagePaths
 } from '../scripts/firefox-utils.js';
-import { buildFirefoxExtension } from '../scripts/build-firefox.js';
+import { buildFirefoxExtension, packageFirefoxZip } from '../scripts/build-firefox.js';
 
 const REPO_ROOT = process.cwd();
 
@@ -76,6 +77,10 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     // P2-B: Drop unused `cookies` permission on Firefox while root Chrome manifest keeps it
     expect(baseManifest.permissions).toContain('cookies');
     expect(ffManifest.permissions).not.toContain('cookies');
+
+    // No web_accessible_resources exposure in either Chrome or Firefox manifests
+    expect(baseManifest.web_accessible_resources).toBeUndefined();
+    expect(ffManifest.web_accessible_resources).toBeUndefined();
 
     // P2-E: Strip unused GitHub update-checker host origins on Firefox (keep wss://grok.com/*)
     expect(ffManifest.host_permissions).not.toContain('*://api.github.com/*');
@@ -170,7 +175,18 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     expect(writtenManifest.browser_specific_settings.gecko.id).toBe('panelize@panelize.dev');
     expect(writtenManifest.declarative_net_request).toBeUndefined();
 
-    // Every referenced path exists
+    // Every referenced and required extension asset path exists (even with no web_accessible_resources)
+    const requiredPaths = readFirefoxRequiredPackagePaths(writtenManifest);
+    expect(requiredPaths).toEqual(expect.arrayContaining([
+      'multi-panel/multi-panel.html',
+      'multi-panel/multi-panel.js',
+      'multi-panel/multi-panel.css',
+      'data/version-info.json',
+      '_locales/en/messages.json'
+    ]));
+    for (const relPath of requiredPaths) {
+      await expect(fs.access(path.join(outDir, relPath))).resolves.toBeUndefined();
+    }
     for (const relPath of readFirefoxManifestReferencedPaths(writtenManifest)) {
       await expect(fs.access(path.join(outDir, relPath))).resolves.toBeUndefined();
     }
@@ -179,5 +195,19 @@ describe('Firefox zero-dependency manifest transform & build pipeline', () => {
     await expect(fs.access(path.join(outDir, 'rules'))).rejects.toThrow();
     await expect(fs.access(path.join(outDir, 'tests'))).rejects.toThrow();
     await expect(fs.access(path.join(outDir, 'scripts'))).rejects.toThrow();
+  });
+
+  it('fails Firefox zip validation if multi-panel/multi-panel.html is missing', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'panelize-ff-missing-mp-test-'));
+    tempDirs.push(tmpDir);
+    const outDir = path.join(tmpDir, 'firefox');
+    const zipPath = path.join(tmpDir, 'broken.zip');
+
+    const built = await buildFirefoxExtension({ repoRoot: REPO_ROOT, outDir });
+    await fs.rm(path.join(outDir, 'multi-panel/multi-panel.html'));
+
+    await expect(
+      packageFirefoxZip({ unpackedDir: outDir, zipPath, manifest: built.manifest })
+    ).rejects.toThrow(/missing required files.*multi-panel\/multi-panel\.html/);
   });
 });

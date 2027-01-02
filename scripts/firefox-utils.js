@@ -1,3 +1,5 @@
+import { REQUIRED_EXTENSION_ASSET_PATHS } from './release-utils.js';
+
 export const FIREFOX_GECKO_ID = 'panelize@panelize.dev';
 export const FIREFOX_MIN_VERSION = '148.0';
 export const FIREFOX_DATA_COLLECTION_PERMISSIONS = Object.freeze({
@@ -131,6 +133,23 @@ export function readFirefoxManifestReferencedPaths(manifest) {
       requiredPaths.add(resourcePath);
     }
   }
+
+  return Array.from(requiredPaths).sort();
+}
+
+/**
+ * Collect all relative file paths required in a packaged Firefox MV3 build,
+ * combining manifest-referenced paths with extension pages and assets that
+ * are intentionally not web-accessible (such as multi-panel/multi-panel.html).
+ *
+ * @param {object} manifest
+ * @returns {string[]}
+ */
+export function readFirefoxRequiredPackagePaths(manifest) {
+  const requiredPaths = new Set([
+    ...readFirefoxManifestReferencedPaths(manifest),
+    ...REQUIRED_EXTENSION_ASSET_PATHS
+  ]);
 
   return Array.from(requiredPaths).sort();
 }
