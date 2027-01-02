@@ -419,6 +419,7 @@ describe('Custom AI onboarding locales, Settings UI, and Multi-Panel menu action
         'LM Studio',
         'OpenRouter',
         'DeepSeek API',
+        'AI API (aiapi.network)',
       ]);
 
       // Clicking first API chip (Magpie) populates fields, clears errors, updates endpoint preview, and focuses model input
@@ -485,6 +486,7 @@ describe('Custom AI onboarding locales, Settings UI, and Multi-Panel menu action
         '硅基流动',
         'DeepSeek API',
         'OpenRouter',
+        'AI API (aiapi.network)',
       ]);
       apiChips[0].click();
       expect(document.getElementById('custom-provider-name').value).toBe('Magpie');
@@ -492,6 +494,9 @@ describe('Custom AI onboarding locales, Settings UI, and Multi-Panel menu action
       apiChips[2].click();
       expect(document.getElementById('custom-provider-name').value).toBe('硅基流动');
       expect(document.getElementById('custom-provider-url').value).toBe('https://api.siliconflow.cn/v1');
+      apiChips[5].click();
+      expect(document.getElementById('custom-provider-name').value).toBe('AI API (aiapi.network)');
+      expect(document.getElementById('custom-provider-url').value).toBe('https://api.aiapi.network/v1');
 
       // User-typed custom values are preserved when switching connection modes
       document.getElementById('custom-provider-name').value = 'My Custom Gateway';
