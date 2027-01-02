@@ -32,7 +32,10 @@ test.describe('Security embedding exposure and static preconnect regressions (E2
     thirdPartyServer = await startFixtureServer((req, res) => {
       const url = new URL(req.url || '/', `http://${req.headers.host}`);
       const frameSrc = url.searchParams.get('frame') || '';
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        Connection: 'close',
+      });
       res.end(`<!doctype html>
         <html>
           <head><title>Third-Party Attacker Fixture</title></head>
@@ -45,8 +48,11 @@ test.describe('Security embedding exposure and static preconnect regressions (E2
   });
 
   test.afterAll(async () => {
-    await thirdPartyServer?.close();
-    await extension?.close();
+    try {
+      await extension?.close();
+    } finally {
+      await thirdPartyServer?.close();
+    }
   });
 
   test('blocks third-party framing of multi-panel.html and blocks fingerprinting fetches', async ({}, testInfo) => {
